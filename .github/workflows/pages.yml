@@ -24,9 +24,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
       - name: Prepare site
-        run: |
-          mkdir _site
-          cp index.html style.css app.js core.js equipment-audit.js exercises.js exercises-data.js legacy-exercises.js repdb-data.js _site/
+        run: node build-site.js "$GITHUB_SHA"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
