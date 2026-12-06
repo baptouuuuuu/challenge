@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { addDays, challengeToday, currentStreak, dayIndex, generatePlan, repetitions, validateChallenge } from '../core.js';
+import { addDays, challengeToday, currentStreak, dayIndex, generatePlan, repetitions, validateChallenge, rescheduleChallenge } from '../core.js';
 
 test('calendar arithmetic handles month and year boundaries', () => {
   assert.equal(addDays('2026-12-31', 1), '2027-01-01');
@@ -74,4 +74,18 @@ test('daily status and streak respect missing days, corrections and challenge bo
   assert.equal(challengeToday(c, '2027-01-10'), 'ended');
   delete c.statuses['2026-12-31'];
   assert.equal(currentStreak(c, '2027-01-10'), 2);
+});
+
+test('rescheduling keeps past and done days and applies reps progression', () => {
+  const today = '2024-03-04', start = '2024-03-01';
+  const plan = generatePlan({duration:6, min:5, max:8, progression:{type:'reps', value:1}, exercises:['a']});
+  const c = {id:'1', name:'x', start, duration:6, percentage:0, total:null, items:[{id:'a', repetitions:plan[0]}], statuses:{'2024-03-04':'done'}};
+  const r = rescheduleChallenge(c, {name:'y', duration:10, min:10, max:10, progression:{type:'reps', value:2}, total:null}, today);
+  assert.equal(r.error, undefined);
+  const reps = r.challenge.items[0].repetitions;
+  assert.deepEqual(reps.slice(0, 4), plan[0].slice(0, 4));
+  assert.deepEqual(reps.slice(4), [10, 12, 14, 16, 18, 20]);
+  assert.equal(rescheduleChallenge({...c, statuses:{}}, {name:'y', duration:10, min:10, max:10, progression:{type:'reps', value:0}, total:null}, today).challenge.items[0].repetitions[3], 10);
+  assert.ok(rescheduleChallenge(c, {name:'y', duration:3, min:10, max:10, progression:{type:'reps', value:0}, total:null}, today).error);
+  assert.ok(rescheduleChallenge(c, {name:'y', duration:6, min:10, max:10, progression:{type:'reps', value:0}, total:null}, '2024-03-10').error);
 });

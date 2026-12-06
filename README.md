@@ -19,3 +19,7 @@ Lors du déploiement GitHub Pages, les fichiers CSS et les modules JavaScript so
 Exercise data by [RepDB (repdb.co)](https://repdb.co). Le catalogue et les images proviennent de [RepDB/exercise-dataset](https://github.com/RepDB/exercise-dataset), révision `f12da458a90f353a86c953f204304d5a8bd98275`, utilisés dans l'application conformément à la [licence gratuite RepDB](https://github.com/RepDB/exercise-dataset/blob/f12da458a90f353a86c953f204304d5a8bd98275/LICENSE-DATA.md). Le catalogue et les images ne peuvent pas être redistribués comme jeu de données. Le code de catalogue repris de Fitness Maker inclut également les anciennes données sous licence MIT ; voir `LICENSE-DATA`. Les anciennes images Gym visual ne sont pas utilisées.
 
 Cette application est informative et ne remplace pas un avis médical. Adapte les exercices et la progression à tes capacités ; consulte un professionnel de santé si nécessaire.
+
+## Modifier un défi
+
+Le bouton « Modifier le défi » permet de changer le nom, la durée, la fourchette, la progression et le total pour les séances à venir (aujourd’hui compris s’il n’est pas fait). Les séances passées et les bilans sont conservés. La progression quotidienne se règle en pourcentage ou en nombre de répétitions par jour.

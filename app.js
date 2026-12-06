@@ -1,7 +1,7 @@
 import { exercises, exerciseById } from './exercises.js';
 import { EQUIPMENT_FILTERS } from './equipment-audit.js';
 import { BODY_PART_FILTERS, EXERCISE_TYPES, isPopular, matchesExercise, sortExercises } from './exercise-filters.js';
-import { addDays, challengeToday, currentStreak, dayIndex, generatePlan, localDate, repetitions, validateChallenge } from './core.js';
+import { addDays, challengeToday, currentSettings, currentStreak, dayIndex, generatePlan, localDate, plannedRepetitions, rescheduleChallenge, validateChallenge } from './core.js';
 
 const KEY = 'challenge-v1';
 const FAVORITES_KEY = 'challenge-favorites-v1';
@@ -9,8 +9,9 @@ const app = document.querySelector('#app');
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const dateLabel = value => new Intl.DateTimeFormat('fr-FR', {day:'numeric', month:'long', year:'numeric'}).format(new Date(`${value}T12:00:00`));
 const shortDate = value => new Intl.DateTimeFormat('fr-FR', {day:'numeric', month:'short'}).format(new Date(`${value}T12:00:00`));
-const defaultDraft = () => ({name:'Mon défi', duration:'30', min:'10', max:'20', percentage:'0', total:'', exercises:[], search:'', bodyParts:[], types:[], equipmentGroups:[], onlyFavorites:false, sort:'popular', limit:60});
-let challenges = [], favorites = [], storageError = '', storageBlocked = false, favoritesBlocked = false, page = 'home', activeId = null, selectedDate = null, month = null, draft = defaultDraft(), error = '';
+const defaultDraft = () => ({name:'Mon défi', duration:'30', min:'10', max:'20', progressionType:'percent', progressionValue:'0', total:'', exercises:[], search:'', bodyParts:[], types:[], equipmentGroups:[], onlyFavorites:false, sort:'popular', limit:60});
+const progressionOf = form => ({type:form.progressionType, value:Number(form.progressionValue)});
+let challenges = [], favorites = [], storageError = '', storageBlocked = false, favoritesBlocked = false, page = 'home', activeId = null, selectedDate = null, month = null, draft = defaultDraft(), editDraft = null, editSettings = null, error = '';
 
 try {
   const saved = localStorage.getItem(KEY);
@@ -98,21 +99,36 @@ function newPage() {
     <div class="results-note">${results.length} exercice${results.length > 1 ? 's' : ''} disponible${results.length > 1 ? 's' : ''}${draft.sort === 'popular' ? ' · Les incontournables sont affichés en premier' : ''}</div>
     <div class="exercise-list">${shown.map(e => `<div class="exercise-row"><button type="button" class="exercise-option ${draft.exercises.includes(e.id) ? 'selected-option' : ''}" data-action="toggle-exercise" data-id="${escape(e.id)}" aria-pressed="${draft.exercises.includes(e.id)}">${image(e)}<span class="exercise-text"><strong>${escape(e.name)}</strong><small>${escape(e.category)} · ${escape(e.equipmentDetail)}${isPopular(e) ? ' · Incontournable' : ''}</small></span><span class="select-icon">${draft.exercises.includes(e.id) ? '✓' : '+'}</span></button><button type="button" class="favorite-button ${favorites.includes(e.id) ? 'is-favorite' : ''}" data-action="favorite" data-id="${escape(e.id)}" aria-label="${favorites.includes(e.id) ? 'Retirer des favoris' : 'Ajouter aux favoris'} : ${escape(e.name)}" aria-pressed="${favorites.includes(e.id)}">${favorites.includes(e.id) ? '♥' : '♡'}</button></div>`).join('') || '<p class="no-results">Aucun exercice ne correspond à ces filtres.</p>'}</div>${results.length > shown.length ? `<button type="button" class="more-exercises" data-action="more">Afficher plus (${shown.length} / ${results.length})</button>` : ''}</section>
     <section class="panel settings"><div class="panel-title"><span class="step">02</span><div><h2>Ton rythme</h2><p>Un défi qui te ressemble.</p></div></div>
-    <label>Nom du défi<input name="name" maxlength="60" required value="${escape(draft.name)}"></label>
-    <label>Durée du défi <span class="hint">1 à 365 jours</span><div class="input-unit"><input name="duration" type="number" min="1" max="365" required value="${escape(draft.duration)}"><span>jours</span></div></label>
-    <div><label>Fourchette de répétitions <span class="hint">par exercice</span></label><div class="range-inputs"><label>Minimum<input name="min" type="number" min="1" max="1000" required value="${escape(draft.min)}"></label><span>—</span><label>Maximum<input name="max" type="number" min="1" max="1000" required value="${escape(draft.max)}"></label></div><p class="help">Une valeur est tirée chaque jour pour chaque exercice, avant application de la progression.</p></div>
-    <label>Progression quotidienne <span class="hint">facultatif</span><div class="input-unit"><input name="percentage" type="number" min="0" max="20" step="0.1" required value="${escape(draft.percentage)}"><span>% / jour</span></div></label><p class="help">La fourchette augmente chaque jour de ce pourcentage, puis les répétitions sont arrondies. Elles peuvent dépasser le maximum initial. Mets 0 pour garder la même fourchette.</p>
-    <label>Total de répétitions <span class="hint">facultatif</span><div class="input-unit"><input name="total" type="number" min="1" step="1" value="${escape(draft.total)}"><span>répétitions</span></div></label><p class="help">Total pour tous les exercices sur toute la durée du défi. Les séances sont adaptées pour atteindre exactement cet objectif dans la fourchette et sa progression.</p>
+    ${rhythmFields(draft)}
     ${error ? `<div class="notice" role="alert">${escape(error)}</div>` : ''}<button type="submit" class="button primary wide">C’est parti <span>↗</span></button><p class="help center">Le défi commence aujourd’hui. Adapte-le à tes capacités.</p></section></div></form>`;
 }
 
-function exerciseRepetitions(item, percentage, day) {
-  return item.repetitions ? item.repetitions[day] : repetitions(item.initial, percentage, day);
+function rhythmFields(form, {minDuration = 1, rangeNote = 'Une valeur est tirée chaque jour pour chaque exercice, avant application de la progression.', totalNote = 'Total pour tous les exercices sur toute la durée du défi.'} = {}) {
+  const reps = form.progressionType === 'reps';
+  return `<label>Nom du défi<input name="name" maxlength="60" required value="${escape(form.name)}"></label>
+    <label>Durée du défi <span class="hint">${minDuration} à 365 jours</span><div class="input-unit"><input name="duration" type="number" min="${minDuration}" max="365" required value="${escape(form.duration)}"><span>jours</span></div></label>
+    <div><label>Fourchette de répétitions <span class="hint">par exercice</span></label><div class="range-inputs"><label>Minimum<input name="min" type="number" min="1" max="1000" required value="${escape(form.min)}"></label><span>—</span><label>Maximum<input name="max" type="number" min="1" max="1000" required value="${escape(form.max)}"></label></div><p class="help">${rangeNote}</p></div>
+    <fieldset class="progression"><legend>Progression quotidienne <span class="hint">facultatif</span></legend>
+    <div class="segmented"><label><input type="radio" name="progressionType" value="percent" ${reps ? '' : 'checked'}> En pourcentage</label><label><input type="radio" name="progressionType" value="reps" ${reps ? 'checked' : ''}> En répétitions</label></div>
+    <div class="input-unit"><input name="progressionValue" aria-label="Valeur de la progression quotidienne" type="number" min="0" max="${reps ? 100 : 20}" step="${reps ? 0.5 : 0.1}" required value="${escape(form.progressionValue)}"><span>${reps ? 'rép. / jour' : '% / jour'}</span></div>
+    <p class="help">${reps ? 'La fourchette augmente chaque jour de ce nombre de répétitions.' : 'La fourchette augmente chaque jour de ce pourcentage, puis les répétitions sont arrondies.'} Elles peuvent dépasser le maximum initial. Mets 0 pour garder la même fourchette.</p></fieldset>
+    <label>Total de répétitions <span class="hint">facultatif</span><div class="input-unit"><input name="total" type="number" min="1" step="1" value="${escape(form.total)}"><span>répétitions</span></div></label><p class="help">${totalNote} Les séances sont adaptées pour atteindre exactement cet objectif dans la fourchette et sa progression.</p>`;
+}
+
+function editPage(c) {
+  const settings = editSettings, minDuration = Math.max(1, settings.from);
+  const kept = settings.from > 0 ? `Les ${settings.from} premier${settings.from > 1 ? 's' : ''} jour${settings.from > 1 ? 's' : ''} sont conservés.` : 'Aucune séance n’est encore passée : tout le programme peut être recalculé.';
+  return `<button class="back" data-action="open" data-id="${escape(c.id)}">← Retour au défi</button><div class="eyebrow"><span></span> MODIFIER TON DÉFI</div><h1>Ajuste ton <em>rythme.</em></h1><p class="lead">Les changements s’appliquent à partir du ${dateLabel(addDays(c.start, settings.from))} (jour ${settings.from + 1}). ${kept}</p>
+    <form id="edit-form"><div class="builder"><section class="panel"><div class="panel-title"><span class="step">01</span><div><h2>Ton programme</h2><p>Les exercices ne peuvent pas être modifiés.</p></div><span class="count">${c.items.length}</span></div>
+    <div class="session-list">${c.items.map(item => { const e = exerciseById(item.id); return `<div class="session-exercise">${image(e)}<div><strong>${escape(e?.name || item.id)}</strong><small>${escape(e?.category || '')} ${e?.equipmentDetail ? '· ' + escape(e.equipmentDetail) : ''}</small></div></div>`; }).join('')}</div></section>
+    <section class="panel settings"><div class="panel-title"><span class="step">02</span><div><h2>Ton rythme</h2><p>Valable pour les séances à venir.</p></div></div>
+    ${rhythmFields(editDraft, {minDuration, rangeNote: `Fourchette du jour ${settings.from + 1}, avant progression.${settings.estimated ? ' La fourchette d’origine n’était pas enregistrée : elle est estimée à partir de ton programme.' : ''}`, totalNote: 'Total pour tous les exercices sur toute la durée du défi, séances conservées comprises.'})}
+    ${error ? `<div class="notice" role="alert">${escape(error)}</div>` : ''}<button type="submit" class="button primary wide">Enregistrer les modifications <span>↗</span></button><p class="help center">Les séances passées et les bilans déjà renseignés ne changent pas.</p></section></div></form>`;
 }
 
 function detail(c) {
   const today = localDate(), index = dayIndex(c.start, selectedDate), end = addDays(c.start, c.duration - 1);
-  const dailyTotals = Array.from({length:c.duration}, (_, day) => c.items.reduce((sum, item) => sum + exerciseRepetitions(item, c.percentage, day), 0));
+  const dailyTotals = Array.from({length:c.duration}, (_, day) => c.items.reduce((sum, item) => sum + plannedRepetitions(c, item, day), 0));
   const challengeTotal = dailyTotals.reduce((sum, count) => sum + count, 0).toLocaleString('fr-FR');
   const done = Object.values(c.statuses).filter(s => s === 'done').length;
   const status = c.statuses[selectedDate], future = selectedDate > today;
@@ -128,9 +144,9 @@ function detail(c) {
   }
   const sessionExercises = c.items.map(item => {
     const e = exerciseById(item.id);
-    return `<div class="session-exercise">${image(e)}<div><strong>${escape(e?.name || item.id)}</strong><small>${escape(e?.category || '')} ${e?.equipmentDetail ? '· ' + escape(e.equipmentDetail) : ''}</small></div><div class="rep"><strong>${exerciseRepetitions(item, c.percentage, index)}</strong><small>répétitions</small></div></div>`;
+    return `<div class="session-exercise">${image(e)}<div><strong>${escape(e?.name || item.id)}</strong><small>${escape(e?.category || '')} ${e?.equipmentDetail ? '· ' + escape(e.equipmentDetail) : ''}</small></div><div class="rep"><strong>${plannedRepetitions(c, item, index)}</strong><small>répétitions</small></div></div>`;
   }).join('');
-  return `<button class="back" data-action="home">← Retour à mes défis</button><div class="detail-heading"><div><div class="eyebrow"><span></span> TON DÉFI</div><h1>${escape(c.name)}<em>.</em></h1><p class="lead">Du ${dateLabel(c.start)} au ${dateLabel(end)} · ${c.items.length} exercice${c.items.length > 1 ? 's' : ''}</p></div><button class="text-button danger" data-action="delete">Supprimer le défi</button></div>
+  return `<button class="back" data-action="home">← Retour à mes défis</button><div class="detail-heading"><div><div class="eyebrow"><span></span> TON DÉFI</div><h1>${escape(c.name)}<em>.</em></h1><p class="lead">Du ${dateLabel(c.start)} au ${dateLabel(end)} · ${c.items.length} exercice${c.items.length > 1 ? 's' : ''}</p></div><div class="heading-actions">${challengeToday(c, today) === 'ended' ? '' : '<button class="text-button" data-action="edit">✎ Modifier le défi</button>'}<button class="text-button danger" data-action="delete">Supprimer le défi</button></div></div>
     <div class="detail-summary"><div><span>SÉANCES VALIDÉES</span><strong>${done} <small>/ ${c.duration}</small></strong></div><div class="summary-progress"><div class="progress-label"><span>Ta progression</span><strong>${Math.round(done / c.duration * 100)} %</strong></div><div class="progress"><i style="width:${done / c.duration * 100}%"></i></div></div><div class="detail-streak">🔥 <strong>${currentStreak(c, today)}</strong> jour${currentStreak(c, today) > 1 ? 's' : ''} de suite</div></div>
     <div class="detail-grid"><section class="panel calendar"><div class="panel-title"><span class="step">01</span><div><h2>Ton calendrier</h2><p>${challengeTotal} répétitions prévues au total · nombre par jour sous la date</p></div></div><div class="month-nav"><button data-action="previous-month" aria-label="Mois précédent">←</button><strong>${escape(monthLabel)}</strong><button data-action="next-month" aria-label="Mois suivant">→</button></div><div class="calendar-grid weekdays">${['L','M','M','J','V','S','D'].map(d => `<span>${d}</span>`).join('')}</div><div class="calendar-grid">${grid}</div><div class="legend"><span><i class="legend-done"></i> Faite</span><span><i class="legend-missed"></i> Non faite</span><span><i class="legend-today"></i> Aujourd’hui</span></div></section>
     <section class="panel session"><div class="panel-title"><span class="step">02</span><div><h2>Ta séance</h2><p>${dateLabel(selectedDate)} · Jour ${index + 1} / ${c.duration}</p></div></div><div class="session-list">${sessionExercises}</div><div class="session-status"><span>TON BILAN</span><strong>${future ? 'Cette séance est à venir.' : status === 'done' ? 'Séance validée, bravo !' : status === 'missed' ? 'Séance indiquée comme non faite.' : 'As-tu fait ta séance ?'}</strong></div>${future ? '<p class="help">Tu pourras renseigner cette séance à partir de sa date.</p>' : `<div class="status-actions"><button class="button ${status === 'done' ? 'primary' : 'outline'}" data-action="status" data-status="done">✓ Faite</button><button class="button ${status === 'missed' ? 'selected-missed' : 'outline'}" data-action="status" data-status="missed">× Non faite</button></div>${status ? '<button class="clear-status" data-action="clear-status">Effacer le bilan</button>' : ''}`}</section></div>`;
@@ -140,7 +156,7 @@ function render() {
   const active = challenges.find(c => c.id === activeId);
   const filtersOpen = document.querySelector('.filter-panel')?.open;
   const listScroll = document.querySelector('.exercise-list')?.scrollTop || 0;
-  app.innerHTML = shell(page === 'new' ? newPage() : page === 'detail' && active ? detail(active) : home());
+  app.innerHTML = shell(page === 'new' ? newPage() : page === 'edit' && active ? editPage(active) : page === 'detail' && active ? detail(active) : home());
   if (filtersOpen && page === 'new') document.querySelector('.filter-panel').open = true;
   if (page === 'new') document.querySelector('.exercise-list').scrollTop = listScroll;
 }
@@ -154,9 +170,14 @@ function openChallenge(c) {
 }
 
 app.addEventListener('input', event => {
-  if (page !== 'new' || !event.target.name) return;
-  draft[event.target.name] = event.target.value;
-  if (event.target.name === 'search') {
+  if (!['new', 'edit'].includes(page) || !event.target.name) return;
+  const form = page === 'edit' ? editDraft : draft;
+  form[event.target.name] = event.target.value;
+  if (event.target.name === 'progressionType') {
+    render();
+    document.querySelector('[name="progressionType"]:checked')?.focus();
+  }
+  if (page === 'new' && event.target.name === 'search') {
     draft.limit = 60;
     const pos = event.target.selectionStart;
     render();
@@ -179,14 +200,29 @@ app.addEventListener('change', event => {
 });
 
 app.addEventListener('submit', event => {
+  if (event.target.id === 'edit-form') {
+    event.preventDefault();
+    if (storageBlocked) { render(); return; }
+    const index = challenges.findIndex(item => item.id === activeId);
+    const result = rescheduleChallenge(challenges[index], {name:editDraft.name, duration:Number(editDraft.duration), min:Number(editDraft.min), max:Number(editDraft.max), progression:progressionOf(editDraft), total:editDraft.total === '' ? null : Number(editDraft.total)});
+    error = result.error || '';
+    if (error) { render(); return; }
+    challenges[index] = result.challenge;
+    save();
+    openChallenge(result.challenge);
+    render();
+    window.scrollTo(0, 0);
+    return;
+  }
   if (event.target.id !== 'create-form') return;
   event.preventDefault();
   if (storageBlocked) { render(); return; }
-  const values = {...draft, duration:Number(draft.duration), min:Number(draft.min), max:Number(draft.max), percentage:Number(draft.percentage), total:draft.total === '' ? null : Number(draft.total)};
+  const values = {...draft, duration:Number(draft.duration), min:Number(draft.min), max:Number(draft.max), progression:progressionOf(draft), total:draft.total === '' ? null : Number(draft.total)};
   error = validateChallenge(values);
   if (error) { render(); return; }
   const plan = generatePlan(values);
-  const challenge = {id:crypto.randomUUID(), name:values.name.trim(), start:localDate(), duration:values.duration, percentage:values.percentage, total:values.total,
+  const challenge = {id:crypto.randomUUID(), name:values.name.trim(), start:localDate(), duration:values.duration, total:values.total,
+    progression:values.progression, percentage:values.progression.type === 'percent' ? values.progression.value : 0, range:{min:values.min, max:values.max, from:0},
     items:values.exercises.map((id, index) => ({id, repetitions:plan[index]})), statuses:{}};
   challenges.unshift(challenge);
   save();
@@ -203,6 +239,11 @@ app.addEventListener('click', event => {
   if (storageBlocked && ['status', 'clear-status', 'delete'].includes(action)) { render(); return; }
   if (action === 'home') page = 'home';
   if (action === 'new') { page = 'new'; draft = defaultDraft(); error = ''; }
+  if (action === 'edit' && c && challengeToday(c, localDate()) !== 'ended') {
+    editSettings = currentSettings(c);
+    editDraft = {name:c.name, duration:String(editSettings.duration), min:String(editSettings.min), max:String(editSettings.max), progressionType:editSettings.progression.type, progressionValue:String(editSettings.progression.value), total:editSettings.total == null ? '' : String(editSettings.total)};
+    page = 'edit'; error = '';
+  }
   if (action === 'open') openChallenge(challenges.find(item => item.id === button.dataset.id));
   if (action === 'more') draft.limit += 60;
   if (action === 'favorite') {
@@ -234,7 +275,7 @@ app.addEventListener('click', event => {
   if (action === 'clear-status' && selectedDate <= localDate()) { delete c.statuses[selectedDate]; save(); }
   if (action === 'delete' && confirm('Supprimer ce défi et tout son historique ?')) { challenges = challenges.filter(item => item.id !== c.id); save(); page = 'home'; }
   render();
-  if (['home','new','open'].includes(action)) window.scrollTo(0, 0);
+  if (['home','new','open','edit'].includes(action)) window.scrollTo(0, 0);
 });
 
 let renderedDate = localDate();
