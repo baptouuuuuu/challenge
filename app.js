@@ -233,7 +233,7 @@ function newPage() {
 function rhythmFields(form, {minDuration = 1, rangeNote = 'Une valeur est tirée chaque jour pour chaque exercice, avant application de la progression.', totalNote = 'Total pour tous les exercices sur toute la durée du défi.'} = {}) {
   const reps = form.progressionType === 'reps';
   return `<label>Nom du défi<input name="name" maxlength="60" required value="${escape(form.name)}"></label>
-    ${page === 'new' ? `<label>Date de début<input name="start" type="date" max="${localDate()}" required value="${escape(form.start)}"></label><p class="help">Tu peux choisir un jour passé si tu as déjà commencé.</p>` : ''}
+    ${page === 'new' ? `<label>Date de début<input name="start" type="date" max="${localDate()}" required value="${escape(form.start)}"></label><div class="start-chips" role="group" aria-label="Commencer plus tôt">${[[0, 'Aujourd’hui'], [1, 'Hier'], [3, 'Il y a 3 jours'], [7, 'Il y a 7 jours']].map(([days, label]) => `<button type="button" class="start-chip${form.start === addDays(localDate(), -days) ? ' active' : ''}" data-action="start-ago" data-days="${days}">${label}</button>`).join('')}</div><p class="help">Par défaut le défi commence aujourd’hui. Tu peux choisir un jour passé si tu as déjà commencé.</p>` : ''}
     <label>Durée du défi <span class="hint">${minDuration} à 365 jours</span><div class="input-unit"><input name="duration" type="number" min="${minDuration}" max="365" required value="${escape(form.duration)}"><span>jours</span></div></label>
     <div><label>Fourchette de répétitions <span class="hint">par exercice</span></label><div class="range-inputs"><label>Minimum<input name="min" type="number" min="1" max="1000" required value="${escape(form.min)}"></label><span>—</span><label>Maximum<input name="max" type="number" min="1" max="1000" required value="${escape(form.max)}"></label></div><p class="help">${rangeNote}</p></div>
     <fieldset class="progression"><legend>Progression quotidienne <span class="hint">facultatif</span></legend>
@@ -408,6 +408,12 @@ app.addEventListener('click', event => {
   const button = event.target.closest('[data-action]');
   if (!button) return;
   const action = button.dataset.action, c = challenges.find(item => item.id === activeId);
+  if (action === 'start-ago' && page === 'new') {
+    draft.start = addDays(localDate(), -Number(button.dataset.days));
+    resetPreview(localDate());
+    render();
+    return;
+  }
   if (action === 'share' && c) {
     shareMenuOpen = !shareMenuOpen;
     shareFeedback = '';
