@@ -28,6 +28,26 @@ test('shares legacy calculated repetitions and preserves range offsets and perce
   assert.equal(shared.total, null);
 });
 
+test('importing a challenge edited for a later day does not reduce its shared range', () => {
+  for (const progression of [{type:'reps', value:1}, {type:'percent', value:10}]) {
+    const challenge = {name:'Defi', start:'2026-12-01', duration:3, progression,
+      range:{min:10, max:20, from:1}, total:null,
+      items:[{id:'squat', repetitions:[8, 10, 11]}], statuses:{'2026-12-01':'done'}};
+    const shared = decodeSharedChallenge(encodeSharedChallenge(challenge));
+    const imported = {...shared, start:'2026-12-06', statuses:{}};
+    assert.deepEqual(shared.range, challenge.range);
+    assert.deepEqual(shared.progression, progression);
+    assert.deepEqual(shared.items, challenge.items);
+    const firstDay = currentSettings(imported, '2026-12-06');
+    assert.deepEqual([firstDay.min, firstDay.max, firstDay.rangePending], [10, 20, true]);
+    const secondDay = currentSettings(imported, '2026-12-07');
+    assert.deepEqual([secondDay.min, secondDay.max, secondDay.rangePending], [10, 20, false]);
+    const thirdDay = currentSettings(imported, '2026-12-08');
+    assert.deepEqual([thirdDay.min, thirdDay.max],
+      progression.type === 'reps' ? [11, 21] : [11, 22]);
+  }
+});
+
 test('old version one links remain readable', () => {
   const payload = {version:1, name:'Defi', duration:2, items:[{id:'squat', repetitions:[5, 6]}]};
   const encoded = btoa(JSON.stringify(payload)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');

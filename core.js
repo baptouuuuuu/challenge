@@ -183,8 +183,9 @@ export function currentSettings(challenge, today = localDate()) {
     estimated = true;
   }
   const clamp = value => Math.min(1000, Math.max(1, value));
-  const shift = from - range.from;
-  return {from, estimated, name:challenge.name, duration:challenge.duration, progression, total:challenge.total ?? null,
+  const rangePending = from < range.from;
+  const shift = Math.max(0, from - range.from);
+  return {from, estimated, rangePending, name:challenge.name, duration:challenge.duration, progression, total:challenge.total ?? null,
     min:clamp(progress(range.min, progression, shift)), max:clamp(progress(range.max, progression, shift))};
 }
 
