@@ -1,6 +1,8 @@
 # Challenge
 
-Crée des défis sportifs quotidiens à partir du catalogue de Fitness Maker. Choisis 1 à 4 exercices, une durée et une fourchette de répétitions. Pour chaque exercice, une valeur initiale est tirée dans cette fourchette à la création. Elle augmente ensuite chaque jour du pourcentage choisi, avec un arrondi à l'entier le plus proche. La fourchette concerne donc le premier jour et peut être dépassée ensuite.
+Crée des défis sportifs quotidiens à partir du catalogue de Fitness Maker. Choisis 1 à 4 exercices, une durée et une fourchette de répétitions. Une valeur est tirée pour chaque exercice et chaque jour, puis augmentée du pourcentage quotidien composé et arrondie à l'entier le plus proche. La fourchette évolue donc avec la progression et peut dépasser le maximum initial. Les séances sont enregistrées à la création et restent identiques lorsque tu les consultes.
+
+Tu peux aussi fixer un total de répétitions pour l'ensemble des exercices sur toute la durée du défi. Les séances sont adaptées pour atteindre exactement ce total, qui doit être compatible avec la fourchette et sa progression. Le calendrier affiche le total prévu pour le défi et, sous chaque date, le total des répétitions de tous les exercices pour ce jour. Les défis créés auparavant conservent leur programme d'origine.
 
 Marque les séances passées ou du jour comme faites ou non faites depuis le calendrier. Les données restent dans le stockage local du navigateur : elles ne sont ni synchronisées ni sauvegardées sur un serveur, et peuvent être perdues si les données du navigateur sont effacées.
 

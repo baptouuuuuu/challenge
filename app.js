@@ -1,12 +1,12 @@
 import { exercises, exerciseById } from './exercises.js';
-import { addDays, dayIndex, localDate, repetitions, validateChallenge } from './core.js';
+import { addDays, dayIndex, generatePlan, localDate, repetitions, validateChallenge } from './core.js';
 
 const KEY = 'challenge-v1';
 const app = document.querySelector('#app');
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const dateLabel = value => new Intl.DateTimeFormat('fr-FR', {day:'numeric', month:'long', year:'numeric'}).format(new Date(`${value}T12:00:00`));
 const shortDate = value => new Intl.DateTimeFormat('fr-FR', {day:'numeric', month:'short'}).format(new Date(`${value}T12:00:00`));
-const defaultDraft = () => ({name:'Mon défi', duration:'30', min:'10', max:'20', percentage:'0', exercises:[], search:''});
+const defaultDraft = () => ({name:'Mon défi', duration:'30', min:'10', max:'20', percentage:'0', total:'', exercises:[], search:''});
 let challenges = [], storageError = '', storageBlocked = false, page = 'home', activeId = null, selectedDate = null, month = null, draft = defaultDraft(), error = '';
 
 try {
@@ -77,13 +77,20 @@ function newPage() {
     <section class="panel settings"><div class="panel-title"><span class="step">02</span><div><h2>Ton rythme</h2><p>Un défi qui te ressemble.</p></div></div>
     <label>Nom du défi<input name="name" maxlength="60" required value="${escape(draft.name)}"></label>
     <label>Durée du défi <span class="hint">1 à 365 jours</span><div class="input-unit"><input name="duration" type="number" min="1" max="365" required value="${escape(draft.duration)}"><span>jours</span></div></label>
-    <div><label>Répétitions de départ <span class="hint">par exercice</span></label><div class="range-inputs"><label>Minimum<input name="min" type="number" min="1" max="1000" required value="${escape(draft.min)}"></label><span>—</span><label>Maximum<input name="max" type="number" min="1" max="1000" required value="${escape(draft.max)}"></label></div><p class="help">Une valeur est tirée dans cette fourchette pour chaque exercice au premier jour.</p></div>
-    <label>Progression quotidienne <span class="hint">facultatif</span><div class="input-unit"><input name="percentage" type="number" min="0" max="20" step="0.1" required value="${escape(draft.percentage)}"><span>% / jour</span></div></label><p class="help">Les répétitions augmentent chaque jour de ce pourcentage, puis sont arrondies. Elles peuvent dépasser le maximum initial. Mets 0 pour rester constant.</p>
+    <div><label>Fourchette de répétitions <span class="hint">par exercice</span></label><div class="range-inputs"><label>Minimum<input name="min" type="number" min="1" max="1000" required value="${escape(draft.min)}"></label><span>—</span><label>Maximum<input name="max" type="number" min="1" max="1000" required value="${escape(draft.max)}"></label></div><p class="help">Une valeur est tirée chaque jour pour chaque exercice, avant application de la progression.</p></div>
+    <label>Progression quotidienne <span class="hint">facultatif</span><div class="input-unit"><input name="percentage" type="number" min="0" max="20" step="0.1" required value="${escape(draft.percentage)}"><span>% / jour</span></div></label><p class="help">La fourchette augmente chaque jour de ce pourcentage, puis les répétitions sont arrondies. Elles peuvent dépasser le maximum initial. Mets 0 pour garder la même fourchette.</p>
+    <label>Total de répétitions <span class="hint">facultatif</span><div class="input-unit"><input name="total" type="number" min="1" step="1" value="${escape(draft.total)}"><span>répétitions</span></div></label><p class="help">Total pour tous les exercices sur toute la durée du défi. Les séances sont adaptées pour atteindre exactement cet objectif dans la fourchette et sa progression.</p>
     ${error ? `<div class="notice" role="alert">${escape(error)}</div>` : ''}<button type="submit" class="button primary wide">C’est parti <span>↗</span></button><p class="help center">Le défi commence aujourd’hui. Adapte-le à tes capacités.</p></section></div></form>`;
+}
+
+function exerciseRepetitions(item, percentage, day) {
+  return item.repetitions ? item.repetitions[day] : repetitions(item.initial, percentage, day);
 }
 
 function detail(c) {
   const today = localDate(), index = dayIndex(c.start, selectedDate), end = addDays(c.start, c.duration - 1);
+  const dailyTotals = Array.from({length:c.duration}, (_, day) => c.items.reduce((sum, item) => sum + exerciseRepetitions(item, c.percentage, day), 0));
+  const challengeTotal = dailyTotals.reduce((sum, count) => sum + count, 0).toLocaleString('fr-FR');
   const done = Object.values(c.statuses).filter(s => s === 'done').length;
   const status = c.statuses[selectedDate], future = selectedDate > today;
   const first = `${month}-01`, date = new Date(`${first}T12:00:00`), offset = (date.getDay() + 6) % 7;
@@ -93,15 +100,16 @@ function detail(c) {
   for (let d = 1; d <= days; d++) {
     const value = `${month}-${String(d).padStart(2,'0')}`;
     const inChallenge = value >= c.start && value <= end;
-    grid += `<button class="calendar-day ${value === selectedDate ? 'chosen' : ''} ${value === today ? 'today' : ''} ${c.statuses[value] || ''}" ${inChallenge ? `data-action="select-day" data-date="${value}"` : 'disabled'} aria-label="${dateLabel(value)}${c.statuses[value] === 'done' ? ', séance faite' : c.statuses[value] === 'missed' ? ', séance non faite' : ''}">${d}${c.statuses[value] ? '<i></i>' : ''}</button>`;
+    const total = inChallenge ? dailyTotals[dayIndex(c.start, value)] : null;
+    grid += `<button class="calendar-day ${value === selectedDate ? 'chosen' : ''} ${value === today ? 'today' : ''} ${c.statuses[value] || ''}" ${inChallenge ? `data-action="select-day" data-date="${value}"` : 'disabled'} aria-label="${dateLabel(value)}${inChallenge ? `, ${total} répétitions au total` : ''}${c.statuses[value] === 'done' ? ', séance faite' : c.statuses[value] === 'missed' ? ', séance non faite' : ''}"><span>${d}</span>${inChallenge ? `<small>${total}</small>` : ''}${c.statuses[value] ? '<i></i>' : ''}</button>`;
   }
   const sessionExercises = c.items.map(item => {
     const e = exerciseById(item.id);
-    return `<div class="session-exercise">${image(e)}<div><strong>${escape(e?.name || item.id)}</strong><small>${escape(e?.category || '')} ${e?.equipmentDetail ? '· ' + escape(e.equipmentDetail) : ''}</small></div><div class="rep"><strong>${repetitions(item.initial, c.percentage, index)}</strong><small>répétitions</small></div></div>`;
+    return `<div class="session-exercise">${image(e)}<div><strong>${escape(e?.name || item.id)}</strong><small>${escape(e?.category || '')} ${e?.equipmentDetail ? '· ' + escape(e.equipmentDetail) : ''}</small></div><div class="rep"><strong>${exerciseRepetitions(item, c.percentage, index)}</strong><small>répétitions</small></div></div>`;
   }).join('');
   return `<button class="back" data-action="home">← Retour à mes défis</button><div class="detail-heading"><div><div class="eyebrow"><span></span> TON DÉFI</div><h1>${escape(c.name)}<em>.</em></h1><p class="lead">Du ${dateLabel(c.start)} au ${dateLabel(end)} · ${c.items.length} exercice${c.items.length > 1 ? 's' : ''}</p></div><button class="text-button danger" data-action="delete">Supprimer le défi</button></div>
     <div class="detail-summary"><div><span>SÉANCES VALIDÉES</span><strong>${done} <small>/ ${c.duration}</small></strong></div><div class="summary-progress"><div class="progress-label"><span>Ta progression</span><strong>${Math.round(done / c.duration * 100)} %</strong></div><div class="progress"><i style="width:${done / c.duration * 100}%"></i></div></div><div class="summary-message">Continue à ton rythme <span>✳</span></div></div>
-    <div class="detail-grid"><section class="panel calendar"><div class="panel-title"><span class="step">01</span><div><h2>Ton calendrier</h2><p>Chaque jour est une nouvelle chance.</p></div></div><div class="month-nav"><button data-action="previous-month" aria-label="Mois précédent">←</button><strong>${escape(monthLabel)}</strong><button data-action="next-month" aria-label="Mois suivant">→</button></div><div class="calendar-grid weekdays">${['L','M','M','J','V','S','D'].map(d => `<span>${d}</span>`).join('')}</div><div class="calendar-grid">${grid}</div><div class="legend"><span><i class="legend-done"></i> Faite</span><span><i class="legend-missed"></i> Non faite</span><span><i class="legend-today"></i> Aujourd’hui</span></div></section>
+    <div class="detail-grid"><section class="panel calendar"><div class="panel-title"><span class="step">01</span><div><h2>Ton calendrier</h2><p>${challengeTotal} répétitions prévues au total · nombre par jour sous la date</p></div></div><div class="month-nav"><button data-action="previous-month" aria-label="Mois précédent">←</button><strong>${escape(monthLabel)}</strong><button data-action="next-month" aria-label="Mois suivant">→</button></div><div class="calendar-grid weekdays">${['L','M','M','J','V','S','D'].map(d => `<span>${d}</span>`).join('')}</div><div class="calendar-grid">${grid}</div><div class="legend"><span><i class="legend-done"></i> Faite</span><span><i class="legend-missed"></i> Non faite</span><span><i class="legend-today"></i> Aujourd’hui</span></div></section>
     <section class="panel session"><div class="panel-title"><span class="step">02</span><div><h2>Ta séance</h2><p>${dateLabel(selectedDate)} · Jour ${index + 1} / ${c.duration}</p></div></div><div class="session-list">${sessionExercises}</div><div class="session-status"><span>TON BILAN</span><strong>${future ? 'Cette séance est à venir.' : status === 'done' ? 'Séance validée, bravo !' : status === 'missed' ? 'Séance indiquée comme non faite.' : 'As-tu fait ta séance ?'}</strong></div>${future ? '<p class="help">Tu pourras renseigner cette séance à partir de sa date.</p>' : `<div class="status-actions"><button class="button ${status === 'done' ? 'primary' : 'outline'}" data-action="status" data-status="done">✓ Faite</button><button class="button ${status === 'missed' ? 'selected-missed' : 'outline'}" data-action="status" data-status="missed">× Non faite</button></div>${status ? '<button class="clear-status" data-action="clear-status">Effacer le bilan</button>' : ''}`}</section></div>`;
 }
 
@@ -134,11 +142,12 @@ app.addEventListener('submit', event => {
   if (event.target.id !== 'create-form') return;
   event.preventDefault();
   if (storageBlocked) { render(); return; }
-  const values = {...draft, duration:Number(draft.duration), min:Number(draft.min), max:Number(draft.max), percentage:Number(draft.percentage)};
+  const values = {...draft, duration:Number(draft.duration), min:Number(draft.min), max:Number(draft.max), percentage:Number(draft.percentage), total:draft.total === '' ? null : Number(draft.total)};
   error = validateChallenge(values);
   if (error) { render(); return; }
-  const challenge = {id:crypto.randomUUID(), name:values.name.trim(), start:localDate(), duration:values.duration, percentage:values.percentage,
-    items:values.exercises.map(id => ({id, initial: values.min + Math.floor(Math.random() * (values.max - values.min + 1))})), statuses:{}};
+  const plan = generatePlan(values);
+  const challenge = {id:crypto.randomUUID(), name:values.name.trim(), start:localDate(), duration:values.duration, percentage:values.percentage, total:values.total,
+    items:values.exercises.map((id, index) => ({id, repetitions:plan[index]})), statuses:{}};
   challenges.unshift(challenge);
   save();
   openChallenge(challenge);

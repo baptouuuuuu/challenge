@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { addDays, dayIndex, repetitions, validateChallenge } from '../core.js';
+import { addDays, dayIndex, generatePlan, repetitions, validateChallenge } from '../core.js';
 
 test('calendar arithmetic handles month and year boundaries', () => {
   assert.equal(addDays('2026-12-31', 1), '2027-01-01');
@@ -21,4 +21,36 @@ test('validates selection, range and excessive progression', () => {
   assert.ok(validateChallenge({...valid, exercises:['a','a']}));
   assert.ok(validateChallenge({...valid, min:11}));
   assert.ok(validateChallenge({...valid, duration:365, percentage:20}));
+});
+
+test('draws and retains a separate value for each exercise and day', () => {
+  const draws = [0, 0.99, 0.5, 0.99, 0, 0.5];
+  const plan = generatePlan({duration:3, min:10, max:20, percentage:10, exercises:['a', 'b']}, () => draws.shift());
+  assert.deepEqual(plan, [[10, 22, 18], [20, 11, 18]]);
+});
+
+test('fits an exact total across exercises while respecting progressive daily bounds', () => {
+  const settings = {name:'Défi', duration:7, min:5, max:12, percentage:5, exercises:['a', 'b']};
+  const minimum = Array.from({length:settings.duration}, (_, day) => repetitions(settings.min, settings.percentage, day) * 2).reduce((a, b) => a + b);
+  const maximum = Array.from({length:settings.duration}, (_, day) => repetitions(settings.max, settings.percentage, day) * 2).reduce((a, b) => a + b);
+  for (const total of [minimum, minimum + 1, 120, maximum - 1, maximum]) {
+    assert.equal(validateChallenge({...settings, total}), '');
+    const plan = generatePlan({...settings, total});
+    assert.equal(plan.flat().reduce((a, b) => a + b), total);
+    for (const days of plan) days.forEach((value, day) => {
+      assert.ok(Number.isInteger(value));
+      assert.ok(value >= repetitions(settings.min, settings.percentage, day));
+      assert.ok(value <= repetitions(settings.max, settings.percentage, day));
+    });
+  }
+  assert.ok(validateChallenge({...settings, total:minimum - 1}));
+  assert.ok(validateChallenge({...settings, total:maximum + 1}));
+  assert.ok(validateChallenge({...settings, total:1.5}));
+});
+
+test('handles a fixed range and a one-day total', () => {
+  const settings = {name:'Défi', duration:1, min:10, max:10, percentage:0, exercises:['a', 'b'], total:20};
+  assert.equal(validateChallenge(settings), '');
+  assert.deepEqual(generatePlan(settings), [[10], [10]]);
+  assert.ok(validateChallenge({...settings, total:19}));
 });
