@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { decodeSharedChallenge, encodeSharedChallenge } from '../challenge-sharing.js';
+import { decodeSharedChallenge, encodeSharedChallenge, findSharedChallenge } from '../challenge-sharing.js';
 import { currentSettings } from '../core.js';
 
 test('shared challenges retain settings, exact daily plans and no personal statuses', () => {
@@ -80,4 +80,37 @@ test('sharing accepts the maximum configured range and maximum daily repetitions
   assert.equal(shared.range.max, 1000);
   assert.equal(shared.items[0].repetitions[0], 10000);
   assert.equal(shared.total, 10000);
+});
+
+test('reminders retain the challenge identity, original dates and full plan without personal statuses', () => {
+  const challenge = {id:'original', name:'Defi', start:'2026-12-01', duration:3,
+    progression:{type:'reps', value:1}, range:{min:10, max:20, from:0}, total:null,
+    items:[{id:'squat', repetitions:[10, 11, 12]}], statuses:{'2026-12-02':'done'}};
+  const reminder = decodeSharedChallenge(encodeSharedChallenge(challenge, {reminderDate:'2026-12-02'}));
+  assert.equal(reminder.shareId, 'original');
+  assert.deepEqual(reminder.reminder, {start:'2026-12-01', date:'2026-12-02'});
+  assert.deepEqual(reminder.items, challenge.items);
+  assert.equal(reminder.statuses, undefined);
+  const reshared = decodeSharedChallenge(encodeSharedChallenge({...challenge, id:'copy', shareId:'original'}, {reminderDate:'2026-12-03'}));
+  assert.equal(reshared.shareId, 'original');
+  assert.equal(decodeSharedChallenge(encodeSharedChallenge(challenge, {reminderDate:'2026-12-04'})), null);
+  assert.equal(decodeSharedChallenge(encodeSharedChallenge(challenge, {reminderDate:'2026-02-30'})), null);
+});
+
+test('reminders find the existing challenge by identity even when its plan changed', () => {
+  const shared = {shareId:'original', name:'Defi', duration:2, items:[{id:'squat', repetitions:[10, 11]}]};
+  const original = {id:'original', ...shared, items:[{id:'squat', repetitions:[22, 23]}]};
+  const copy = {...original, id:'copy', shareId:'original'};
+  assert.equal(findSharedChallenge([original], shared), original);
+  assert.equal(findSharedChallenge([copy], shared), copy);
+  assert.equal(findSharedChallenge([original, copy], shared), null);
+  assert.equal(findSharedChallenge([{...copy, shareId:'different'}], shared), null);
+});
+
+test('legacy imports match only a unique identical challenge', () => {
+  const shared = {shareId:'original', name:'Defi', duration:2, items:[{id:'squat', repetitions:[10, 11]}]};
+  const legacy = {id:'old-copy', name:'Defi', duration:2, percentage:10, items:[{id:'squat', initial:10}]};
+  assert.equal(findSharedChallenge([legacy], shared), legacy);
+  assert.equal(findSharedChallenge([legacy, {...legacy, id:'another'}], shared), null);
+  assert.equal(findSharedChallenge([{...legacy, items:[{id:'squat', repetitions:[10, 12]}]}], shared), null);
 });
