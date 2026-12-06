@@ -101,7 +101,7 @@ function detail(c) {
     const value = `${month}-${String(d).padStart(2,'0')}`;
     const inChallenge = value >= c.start && value <= end;
     const total = inChallenge ? dailyTotals[dayIndex(c.start, value)] : null;
-    grid += `<button class="calendar-day ${value === selectedDate ? 'chosen' : ''} ${value === today ? 'today' : ''} ${c.statuses[value] || ''}" ${inChallenge ? `data-action="select-day" data-date="${value}"` : 'disabled'} aria-label="${dateLabel(value)}${inChallenge ? `, ${total} répétitions au total` : ''}${c.statuses[value] === 'done' ? ', séance faite' : c.statuses[value] === 'missed' ? ', séance non faite' : ''}"><span>${d}</span>${inChallenge ? `<small>${total}</small>` : ''}${c.statuses[value] ? '<i></i>' : ''}</button>`;
+    grid += `<button class="calendar-day ${value === selectedDate ? 'chosen' : ''} ${value === today ? 'today' : ''} ${c.statuses[value] || ''}" ${inChallenge ? `data-action="select-day" data-date="${value}"` : 'disabled'} aria-label="${dateLabel(value)}${inChallenge ? `, ${total} répétitions au total` : ''}${c.statuses[value] === 'done' ? ', séance faite' : c.statuses[value] === 'missed' ? ', séance non faite' : ''}"><span class="calendar-date">${d}</span>${inChallenge ? `<span class="calendar-reps ${total >= 10000 ? 'five-digits' : total >= 1000 ? 'four-digits' : ''}"><strong>${total}</strong><small>rép.</small></span>` : ''}${c.statuses[value] ? '<i></i>' : ''}</button>`;
   }
   const sessionExercises = c.items.map(item => {
     const e = exerciseById(item.id);
