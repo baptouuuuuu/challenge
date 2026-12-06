@@ -16,7 +16,9 @@ const numberOf = value => value === '' ? NaN : Number(value);
 const progressionOf = form => ({type:form.progressionType, value:numberOf(form.progressionValue)});
 let challenges = [], favorites = [], storageError = '', storageBlocked = false, favoritesBlocked = false, page = 'home', activeId = null, selectedDate = null, month = null, draft = defaultDraft(), editDraft = null, editSettings = null, error = '';
 let previewMonth = null, previewSeed = 0, previewDate = null, previewOverrides = {}, addingPastDays = false, detailError = '';
-let pendingShare = readSharedChallenge(), shareFeedback = '';
+let pendingShare = readSharedChallenge(), shareFeedback = '', shareMenuOpen = false;
+let invalidShare = window.location.hash.startsWith('#challenge=') && !pendingShare;
+let shareStart = localDate(), shareMonth = shareStart.slice(0, 7), shareDate = shareStart;
 
 function readSharedChallenge() {
   const match = window.location.hash.match(/^#challenge=(.+)$/);
@@ -30,13 +32,33 @@ function clearSharedChallenge() {
 }
 
 function sharePage(shared) {
+  const end = addDays(shareStart, shared.duration - 1);
+  const date = new Date(`${shareMonth}-01T12:00:00`);
+  const days = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+  const offset = (date.getDay() + 6) % 7;
+  const label = new Intl.DateTimeFormat('fr-FR', {month:'long', year:'numeric'}).format(date);
+  let grid = '<span></span>'.repeat(offset);
+  for (let day = 1; day <= days; day++) {
+    const value = `${shareMonth}-${String(day).padStart(2, '0')}`;
+    const index = dayIndex(shareStart, value);
+    if (index < 0 || index >= shared.duration) {
+      grid += `<span class="calendar-day preview-outside"><span class="calendar-date">${day}</span></span>`;
+      continue;
+    }
+    const total = shared.items.reduce((sum, item) => sum + item.repetitions[index], 0);
+    grid += `<button type="button" class="calendar-day ${value === shareDate ? 'chosen' : ''} ${value === shareStart ? 'today' : ''}" data-action="share-select-day" data-date="${value}" aria-label="${dateLabel(value)}, ${total} répétitions au total"><span class="calendar-date">${day}</span><span class="calendar-reps ${total >= 10000 ? 'five-digits' : total >= 1000 ? 'four-digits' : ''}"><strong>${total}</strong><small>rép.</small></span></button>`;
+  }
+  const index = dayIndex(shareStart, shareDate);
   const rows = shared.items.map(item => {
     const exercise = exerciseById(item.id);
-    const first = item.repetitions[0], last = item.repetitions.at(-1);
-    const repetitions = first === last ? `${first}` : `${first} → ${last}`;
-    return `<div class="session-exercise">${image(exercise)}<div><strong>${escape(exercise.name)}</strong><small>${repetitions} répétitions par jour</small></div></div>`;
+    return `<div class="session-exercise">${image(exercise)}<div><strong>${escape(exercise.name)}</strong></div><div class="rep"><strong>${item.repetitions[index]}</strong><small>répétitions</small></div></div>`;
   }).join('');
-  return `<div class="empty share-invitation"><span class="empty-icon">↗</span><div class="eyebrow"><span></span> ON T’INVITE À RELEVER UN DÉFI</div><h1>${escape(shared.name)}<em>.</em></h1><p class="lead">${shared.duration} jours · ${shared.items.length} exercice${shared.items.length > 1 ? 's' : ''} · départ aujourd’hui</p><section class="session-list">${rows}</section>${storageBlocked ? '<p class="notice" role="alert">Le stockage est indisponible : tu ne peux pas ajouter ce défi.</p>' : ''}<div class="share-actions"><button class="button primary" data-action="accept-share" ${storageBlocked ? 'disabled' : ''}>Ajouter à mes défis</button><button class="button outline" data-action="cancel-share">Plus tard</button></div><p class="help">Le programme sera copié dans ton navigateur et commencera aujourd’hui.</p></div>`;
+  const total = shared.items.reduce((sum, item) => sum + item.repetitions.reduce((a, b) => a + b, 0), 0);
+  const range = shared.range ? `Fourchette : ${shared.range.min} à ${shared.range.max} répétitions${shared.range.from ? ` à partir du jour ${shared.range.from + 1}` : ''}` : 'Fourchette non transmise';
+  const progression = shared.progression ? `Progression : ${shared.progression.value} ${shared.progression.type === 'percent' ? '% par jour' : 'répétitions par jour'}` : 'Progression non transmise';
+  return `<div class="empty share-invitation"><span class="empty-icon">↗</span><div class="eyebrow"><span></span> ON T’INVITE À RELEVER UN DÉFI</div><h1>${escape(shared.name)}<em>.</em></h1><p class="lead">${shared.duration} jours · ${shared.items.length} exercice${shared.items.length > 1 ? 's' : ''} · départ aujourd’hui</p><p class="help share-settings">${escape(range)} · ${escape(progression)} · ${total.toLocaleString('fr-FR')} répétitions prévues${shared.total != null ? ' (objectif)' : ''}</p>
+    <section class="panel share-calendar"><h2>Calendrier du défi</h2><p class="help">Choisis un jour pour voir ses exercices.</p><div class="month-nav"><button type="button" data-action="share-previous-month" aria-label="Mois précédent" ${shareMonth === shareStart.slice(0, 7) ? 'disabled' : ''}>←</button><strong>${escape(label)}</strong><button type="button" data-action="share-next-month" aria-label="Mois suivant" ${shareMonth === end.slice(0, 7) ? 'disabled' : ''}>→</button></div><div class="calendar-grid weekdays">${['L','M','M','J','V','S','D'].map(d => `<span>${d}</span>`).join('')}</div><div class="calendar-grid">${grid}</div><h3 class="share-day">${dateLabel(shareDate)} · Jour ${index + 1}</h3><div class="session-list">${rows}</div></section>
+    ${storageBlocked ? '<p class="notice" role="alert">Le stockage est indisponible : tu ne peux pas ajouter ce défi.</p>' : ''}<div class="share-actions"><button class="button primary" data-action="accept-share" ${storageBlocked ? 'disabled' : ''}>Ajouter à mes défis</button><button class="button outline" data-action="cancel-share">Plus tard</button></div><p class="help">Le programme sera copié dans ton navigateur et commencera aujourd’hui. Les bilans personnels ne sont pas partagés.</p></div>`;
 }
 
 function resetPreview(start) {
@@ -157,7 +179,7 @@ function shell(content) {
     <button class="side-link ${page === 'new' ? 'active' : ''}" data-action="new"><span>＋</span> Créer un défi</button>
     <div class="side-bottom"><span class="side-spark">✳</span><strong>Un jour à la fois.</strong><p>Les petits efforts font les grandes victoires.</p></div>
   </aside><main><header class="topbar"><span>TON ESPACE SPORTIF</span><button class="top-new" data-action="new">＋ <span>Nouveau défi</span></button></header>
-    <div class="container">${storageError ? `<div class="notice" role="alert">${escape(storageError)}</div>` : ''}${content}
+    <div class="container">${storageError ? `<div class="notice" role="alert">${escape(storageError)}</div>` : ''}${invalidShare ? '<div class="notice" role="alert">Ce lien de défi est invalide ou contient un exercice indisponible. <button class="text-button" data-action="dismiss-invalid-share">Fermer</button></div>' : ''}${content}
     <footer>Exercise data by <a href="https://repdb.co" target="_blank" rel="noopener noreferrer">RepDB (repdb.co)</a> <span>·</span> Bouge à ton rythme, et consulte un professionnel de santé si nécessaire.</footer></div>
   </main><nav class="mobile-nav" aria-label="Navigation principale"><button data-action="home">◫ <span>Mes défis</span></button><button data-action="new">＋ <span>Créer</span></button></nav></div>`;
 }
@@ -252,7 +274,7 @@ function detail(c) {
     const e = exerciseById(item.id);
     return `<div class="session-exercise">${image(e)}<div><strong>${escape(e?.name || item.id)}</strong><small>${escape(e?.category || '')} ${e?.equipmentDetail ? '· ' + escape(e.equipmentDetail) : ''}</small></div><label class="rep-input"><span>Répétitions</span><input type="number" name="repetitions" min="1" max="10000" step="1" required value="${plannedRepetitions(c, item, index)}" aria-label="Répétitions : ${escape(e?.name || item.id)}"></label></div>`;
   }).join('');
-  return `<button class="back" data-action="home">← Retour à mes défis</button><div class="detail-heading"><div><div class="eyebrow"><span></span> TON DÉFI</div><h1>${escape(c.name)}<em>.</em></h1><p class="lead">Du ${dateLabel(c.start)} au ${dateLabel(end)} · ${c.items.length} exercice${c.items.length > 1 ? 's' : ''}</p></div><div class="heading-actions"><button class="detail-action share-action" data-action="share"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m-4 4 4-4 4 4"/><path d="M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg>Partager</button>${challengeToday(c, today) === 'ended' ? '' : '<button class="detail-action" data-action="edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg>Modifier le défi</button>'}<button class="detail-action danger" data-action="delete"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>Supprimer le défi</button></div></div>${shareFeedback ? `<p class="share-feedback" role="status">${escape(shareFeedback)}</p>` : ''}
+  return `<button class="back" data-action="home">← Retour à mes défis</button><div class="detail-heading"><div><div class="eyebrow"><span></span> TON DÉFI</div><h1>${escape(c.name)}<em>.</em></h1><p class="lead">Du ${dateLabel(c.start)} au ${dateLabel(end)} · ${c.items.length} exercice${c.items.length > 1 ? 's' : ''}</p></div><div class="heading-actions"><button class="detail-action share-action" data-action="share" aria-expanded="${shareMenuOpen}" aria-controls="share-options"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m-4 4 4-4 4 4"/><path d="M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg>Partager</button>${challengeToday(c, today) === 'ended' ? '' : '<button class="detail-action" data-action="edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg>Modifier le défi</button>'}<button class="detail-action danger" data-action="delete"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>Supprimer le défi</button></div></div><div id="share-options" class="share-options" ${shareMenuOpen ? '' : 'hidden'}><span>Partager ce défi</span><button class="button outline" data-action="share-copy">Copier le lien</button><button class="button outline" data-action="share-message">Envoyer par message</button></div>${shareFeedback ? `<p class="share-feedback" role="status">${escape(shareFeedback)}</p>` : ''}
     <div class="detail-summary"><div><span>SÉANCES VALIDÉES</span><strong>${done} <small>/ ${c.duration}</small></strong></div><div class="summary-progress"><div class="progress-label"><span>Ta progression</span><strong>${Math.round(done / c.duration * 100)} %</strong></div><div class="progress"><i style="width:${done / c.duration * 100}%"></i></div></div><div class="detail-streak">🔥 <strong>${currentStreak(c, today)}</strong> jour${currentStreak(c, today) > 1 ? 's' : ''} de suite</div></div>
     <div class="detail-grid"><section class="panel calendar"><div class="panel-title"><span class="step">01</span><div><h2>Ton calendrier</h2><p>${challengeTotal} répétitions prévues au total · nombre par jour sous la date</p></div></div><div class="month-nav"><button data-action="previous-month" aria-label="Mois précédent">←</button><strong>${escape(monthLabel)}</strong><button data-action="next-month" aria-label="Mois suivant">→</button></div><div class="calendar-grid weekdays">${['L','M','M','J','V','S','D'].map(d => `<span>${d}</span>`).join('')}</div><div class="calendar-grid">${grid}</div><div class="legend"><span><i class="legend-done"></i> Faite</span><span><i class="legend-missed"></i> Non faite</span><span><i class="legend-today"></i> Aujourd’hui</span></div><button class="button outline add-past" data-action="add-past">＋ Ajouter des jours précédents</button>${addingPastDays ? `<form id="past-form" class="past-form"><label>Nouvelle date de début<input type="date" name="start" max="${addDays(c.start, -1)}" required value="${addDays(c.start, -1)}"></label><p class="help">Les jours ajoutés reprennent les répétitions du premier jour. Les séances et bilans existants restent aux mêmes dates.</p><button class="button primary" type="submit">Ajouter ces jours</button></form>` : ''}</section>
     <section class="panel session"><div class="panel-title"><span class="step">02</span><div><h2>Ta séance</h2><p>${dateLabel(selectedDate)} · Jour ${index + 1} / ${c.duration}</p></div></div>${detailError ? `<div class="notice" role="alert">${escape(detailError)}</div>` : ''}<form id="repetitions-form"><div class="session-list">${sessionExercises}</div><button class="button outline save-reps" type="submit">Enregistrer les répétitions</button><p class="help">Modifier une séance change le total prévu, sans modifier son bilan.</p></form><div class="session-status"><span>TON BILAN</span><strong>${future ? 'Cette séance est à venir.' : status === 'done' ? 'Séance validée, bravo !' : status === 'missed' ? 'Séance indiquée comme non faite.' : 'As-tu fait ta séance ?'}</strong></div>${future ? '<p class="help">Tu pourras renseigner cette séance à partir de sa date.</p>' : `<div class="status-actions"><button class="button ${status === 'done' ? 'primary' : 'outline'}" data-action="status" data-status="done">✓ Faite</button><button class="button ${status === 'missed' ? 'selected-missed' : 'outline'}" data-action="status" data-status="missed">× Non faite</button></div>${status ? '<button class="clear-status" data-action="clear-status">Effacer le bilan</button>' : ''}`}</section></div>`;
@@ -263,6 +285,7 @@ function render() {
   const filtersOpen = document.querySelector('.filter-panel')?.open;
   const listScroll = document.querySelector('.exercise-list')?.scrollTop || 0;
   app.innerHTML = shell(pendingShare ? sharePage(pendingShare) : page === 'new' ? newPage() : page === 'edit' && active ? editPage(active) : page === 'detail' && active ? detail(active) : home());
+  if (pendingShare) return;
   if (filtersOpen && page === 'new') document.querySelector('.filter-panel').open = true;
   if (page === 'new') document.querySelector('.exercise-list').scrollTop = listScroll;
   if (page === 'new' || page === 'edit') updatePreview();
@@ -275,6 +298,7 @@ function openChallenge(c) {
   month = selectedDate.slice(0, 7);
   page = 'detail';
   shareFeedback = '';
+  shareMenuOpen = false;
   addingPastDays = false;
   detailError = '';
 }
@@ -385,25 +409,60 @@ app.addEventListener('click', event => {
   if (!button) return;
   const action = button.dataset.action, c = challenges.find(item => item.id === activeId);
   if (action === 'share' && c) {
+    shareMenuOpen = !shareMenuOpen;
+    shareFeedback = '';
+    render();
+    document.querySelector(`[data-action="${shareMenuOpen ? 'share-copy' : 'share'}"]`)?.focus();
+    return;
+  }
+  if ((action === 'share-copy' || action === 'share-message') && c) {
     const url = new URL(window.location.href);
-    const items = c.items.map(item => ({id:item.id, repetitions:Array.from({length:c.duration}, (_, day) => plannedRepetitions(c, item, day))}));
-    url.hash = `challenge=${encodeSharedChallenge({name:c.name, duration:c.duration, items})}`;
+    const encoded = encodeSharedChallenge(c);
+    if (!decodeSharedChallenge(encoded)) {
+      shareFeedback = 'Impossible de partager ce défi : ses paramètres ou son programme sont invalides.';
+      render();
+      return;
+    }
+    url.hash = `challenge=${encoded}`;
     const text = `Rejoins mon défi « ${c.name} » ! ${c.items.map(item => exerciseById(item.id)?.name || item.id).join(', ')} pendant ${c.duration} jours.`;
     shareFeedback = '';
-    if (navigator.share) {
+    if (action === 'share-copy') {
+      copyShareLink(url.href);
+    } else if (navigator.share) {
       navigator.share({title:`Défi : ${c.name}`, text, url:url.href}).then(() => {
-        shareFeedback = 'Invitation partagée.';
+        shareFeedback = 'Menu de partage fermé.';
         render();
       }).catch(error => {
-        if (error.name !== 'AbortError') copyShareLink(url.href);
+        if (error.name !== 'AbortError') {
+          shareFeedback = 'Impossible d’ouvrir le partage. Tu peux copier le lien et l’envoyer par message.';
+          render();
+        }
       });
     } else {
-      copyShareLink(url.href);
+      window.location.href = `sms:?body=${encodeURIComponent(`${text}\n${url.href}`)}`;
     }
     return;
   }
+  if (action === 'dismiss-invalid-share') {
+    invalidShare = false;
+    clearSharedChallenge();
+    render();
+    return;
+  }
+  if (pendingShare && (action === 'share-select-day' || action === 'share-previous-month' || action === 'share-next-month')) {
+    if (action === 'share-select-day') shareDate = button.dataset.date;
+    else {
+      const date = new Date(`${shareMonth}-01T12:00:00`);
+      date.setMonth(date.getMonth() + (action === 'share-next-month' ? 1 : -1));
+      shareMonth = localDate(date).slice(0, 7);
+    }
+    render();
+    const selector = action === 'share-select-day' ? `[data-action="${action}"][data-date="${shareDate}"]` : `[data-action="${action}"]`;
+    document.querySelector(selector)?.focus();
+    return;
+  }
   if (action === 'accept-share' && pendingShare && !storageBlocked) {
-    const challenge = {...pendingShare, id:crypto.randomUUID(), start:localDate(), statuses:{}};
+    const challenge = {...pendingShare, id:crypto.randomUUID(), start:shareStart, statuses:{}};
     challenges.unshift(challenge);
     save();
     pendingShare = null;
@@ -482,9 +541,23 @@ function refreshDate() {
   const today = localDate();
   if (today !== renderedDate) {
     renderedDate = today;
+    if (pendingShare) {
+      shareStart = today;
+      shareDate = today;
+      shareMonth = today.slice(0, 7);
+    }
     render();
   }
 }
+window.addEventListener('hashchange', () => {
+  if (!window.location.hash.startsWith('#challenge=')) return;
+  pendingShare = readSharedChallenge();
+  invalidShare = !pendingShare;
+  shareStart = localDate();
+  shareDate = shareStart;
+  shareMonth = shareStart.slice(0, 7);
+  render();
+});
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) refreshDate();
 });

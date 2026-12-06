@@ -6,7 +6,7 @@ Tu peux aussi fixer un total de répétitions pour l'ensemble des exercices sur 
 
 Marque les séances passées ou du jour comme faites ou non faites depuis le calendrier. Les données restent dans le stockage local du navigateur : elles ne sont ni synchronisées ni sauvegardées sur un serveur, et peuvent être perdues si les données du navigateur sont effacées.
 
-Depuis la page d’un défi, utilise « Partager » pour envoyer une invitation. Le lien contient le programme ; ton ami peut l’ajouter à son espace, où il commencera le jour de l’ajout.
+Depuis la page d’un défi, utilise « Partager » pour copier le lien ou l’envoyer par message. Le lien contient le programme, la fourchette, la progression et l’éventuel objectif total, mais pas les bilans personnels. Ton ami peut consulter le calendrier puis l’ajouter à son espace, où il commencera le jour de l’ajout. Les anciens liens restent utilisables, mais ne contiennent pas les réglages qui n’y avaient pas été enregistrés.
 
 Le choix des exercices met en avant les mouvements populaires et permet de rechercher en français ou en anglais, de filtrer par partie du corps, type et matériel disponible, et de mémoriser des favoris. Le tapis est facultatif. Pour chaque défi, le tableau de bord indique la séance du jour et une série 🔥 de jours consécutifs validés. La série reste active tant que la séance du jour est à faire, mais retombe à zéro dès qu'une journée précédente manque ou que la séance du jour est indiquée non faite ; corriger le bilan d'un jour passé recalcule la série. Après la fin du défi, la série finale reste affichée.
 
