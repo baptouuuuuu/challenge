@@ -6,7 +6,7 @@ if (!version || !/^[a-f0-9]{7,40}$/.test(version)) {
   throw new Error('Une révision Git valide est nécessaire pour versionner les fichiers du site.');
 }
 
-const files = ['index.html', 'style.css', 'app.js', 'core.js', 'equipment-audit.js', 'exercise-filters.js', 'exercises.js', 'exercises-data.js', 'legacy-exercises.js', 'repdb-data.js'];
+const files = ['index.html', 'style.css', 'app.js', 'core.js', 'preview.js', 'equipment-audit.js', 'exercise-filters.js', 'exercises.js', 'exercises-data.js', 'legacy-exercises.js', 'repdb-data.js'];
 await mkdir(output, {recursive:true});
 for (const file of files) {
   let contents = await readFile(file, 'utf8');

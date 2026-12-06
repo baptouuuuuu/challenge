@@ -1,6 +1,6 @@
 # Challenge
 
-Crée des défis sportifs quotidiens à partir du catalogue de Fitness Maker. Choisis 1 à 4 exercices, une durée et une fourchette de répétitions. Une valeur est tirée pour chaque exercice et chaque jour, puis augmentée du pourcentage quotidien composé et arrondie à l'entier le plus proche. La fourchette évolue donc avec la progression et peut dépasser le maximum initial. Les séances sont enregistrées à la création et restent identiques lorsque tu les consultes.
+Crée des défis sportifs quotidiens à partir du catalogue de Fitness Maker. Choisis 1 à 4 exercices, une durée et une fourchette de répétitions. Une valeur est tirée pour chaque exercice et chaque jour, puis augmentée selon la progression choisie : pourcentage quotidien composé ou nombre fixe de répétitions par jour. Le résultat est arrondi à l'entier le plus proche. La fourchette évolue donc avec la progression et peut dépasser le maximum initial. Les séances sont enregistrées à la création et restent identiques lorsque tu les consultes.
 
 Tu peux aussi fixer un total de répétitions pour l'ensemble des exercices sur toute la durée du défi. Les séances sont adaptées pour atteindre exactement ce total, qui doit être compatible avec la fourchette et sa progression. Le calendrier affiche le total prévu pour le défi et, sous chaque date, le total des répétitions de tous les exercices pour ce jour. Les défis créés auparavant conservent leur programme d'origine.
 
@@ -22,4 +22,4 @@ Cette application est informative et ne remplace pas un avis médical. Adapte le
 
 ## Modifier un défi
 
-Le bouton « Modifier le défi » permet de changer le nom, la durée, la fourchette, la progression et le total pour les séances à venir (aujourd’hui compris s’il n’est pas fait). Les séances passées et les bilans sont conservés. La progression quotidienne se règle en pourcentage ou en nombre de répétitions par jour.
+Le bouton « Modifier le défi » permet de changer le nom, la durée, la fourchette, la progression et le total pour les séances à venir (aujourd’hui compris s’il n’est pas fait). Les séances passées et les bilans sont conservés. À la création comme à la modification, le calendrier se met à jour au fil des réglages et affiche les répétitions qui seront réellement enregistrées. Les jours conservés sont grisés.
