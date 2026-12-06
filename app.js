@@ -1,0 +1,179 @@
+import { exercises, exerciseById } from './exercises.js';
+import { addDays, dayIndex, localDate, repetitions, validateChallenge } from './core.js';
+
+const KEY = 'challenge-v1';
+const app = document.querySelector('#app');
+const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+const dateLabel = value => new Intl.DateTimeFormat('fr-FR', {day:'numeric', month:'long', year:'numeric'}).format(new Date(`${value}T12:00:00`));
+const shortDate = value => new Intl.DateTimeFormat('fr-FR', {day:'numeric', month:'short'}).format(new Date(`${value}T12:00:00`));
+const defaultDraft = () => ({name:'Mon défi', duration:'30', min:'10', max:'20', percentage:'0', exercises:[], search:''});
+let challenges = [], storageError = '', storageBlocked = false, page = 'home', activeId = null, selectedDate = null, month = null, draft = defaultDraft(), error = '';
+
+try {
+  const saved = localStorage.getItem(KEY);
+  if (saved) {
+    challenges = JSON.parse(saved);
+    if (!Array.isArray(challenges)) throw new Error('Données invalides');
+  }
+} catch {
+  storageBlocked = true;
+  storageError = 'Impossible de lire les données enregistrées. Aucune modification ne sera enregistrée pour éviter de les écraser. Vérifie le stockage de ton navigateur.';
+}
+
+function save() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(challenges));
+    storageError = '';
+  } catch {
+    storageError = 'Impossible d’enregistrer les changements. Vérifie le stockage de ton navigateur.';
+  }
+}
+
+function shell(content) {
+  return `<div class="layout"><aside class="sidebar">
+    <button class="brand" data-action="home" aria-label="Accueil Challenge"><span class="brand-icon">↗</span><span>CHALLENGE<small>BY FITNESS MAKER</small></span></button>
+    <div class="side-label">ESPACE PERSONNEL</div>
+    <button class="side-link ${page === 'home' ? 'active' : ''}" data-action="home"><span>◫</span> Mes défis</button>
+    <button class="side-link ${page === 'new' ? 'active' : ''}" data-action="new"><span>＋</span> Créer un défi</button>
+    <div class="side-bottom"><span class="side-spark">✳</span><strong>Un jour à la fois.</strong><p>Les petits efforts font les grandes victoires.</p></div>
+  </aside><main><header class="topbar"><span>TON ESPACE SPORTIF</span><button class="top-new" data-action="new">＋ <span>Nouveau défi</span></button></header>
+    <div class="container">${storageError ? `<div class="notice" role="alert">${escape(storageError)}</div>` : ''}${content}
+    <footer>Exercise data by <a href="https://repdb.co" target="_blank" rel="noopener noreferrer">RepDB (repdb.co)</a> <span>·</span> Bouge à ton rythme, et consulte un professionnel de santé si nécessaire.</footer></div>
+  </main><nav class="mobile-nav" aria-label="Navigation principale"><button data-action="home">◫ <span>Mes défis</span></button><button data-action="new">＋ <span>Créer</span></button></nav></div>`;
+}
+
+function home() {
+  const completed = challenges.reduce((sum, item) => sum + Object.values(item.statuses).filter(s => s === 'done').length, 0);
+  const cards = challenges.map(c => {
+    const done = Object.values(c.statuses).filter(s => s === 'done').length;
+    const current = Math.min(c.duration, Math.max(0, dayIndex(c.start, localDate()) + 1));
+    return `<button class="challenge-card" data-action="open" data-id="${escape(c.id)}"><div class="card-top"><span class="badge">${current >= c.duration && localDate() > addDays(c.start, c.duration - 1) ? 'TERMINÉ' : 'EN COURS'}</span><span class="arrow">↗</span></div>
+      <h3>${escape(c.name)}</h3><p>${c.items.length} exercice${c.items.length > 1 ? 's' : ''} · ${c.duration} jours</p>
+      <div class="mini-images">${c.items.map(item => image(exerciseById(item.id), true)).join('')}</div>
+      <div class="progress-label"><span>Progression</span><strong>${done} / ${c.duration} séances</strong></div><div class="progress"><i style="width:${done / c.duration * 100}%"></i></div>
+      <div class="card-foot">Commencé le ${shortDate(c.start)} <span>Voir le défi →</span></div></button>`;
+  }).join('');
+  return `<div class="eyebrow"><span></span> TON TABLEAU DE BORD</div><div class="heading-row"><div><h1>Chaque jour<br><em>compte.</em></h1><p class="lead">Un objectif, un peu de régularité, et beaucoup de fierté.</p></div><div class="hero-mark">✳</div></div>
+    <div class="stats"><div><span>TES DÉFIS</span><strong>${String(challenges.length).padStart(2,'0')}</strong><small>objectifs créés</small></div><div><span>SÉANCES VALIDÉES</span><strong>${String(completed).padStart(2,'0')}</strong><small>jours dont tu peux être fier</small></div><div class="stats-message"><span>LA RÈGLE DU JEU</span><strong>1 jour à la fois <span>↗</span></strong><small>La régularité avant la perfection.</small></div></div>
+    <div class="section-head"><div><div class="eyebrow">01 / TES OBJECTIFS</div><h2>Mes défis <span>${challenges.length}</span></h2></div><button class="button primary" data-action="new">＋ Créer un défi</button></div>
+    ${cards ? `<div class="cards">${cards}<button class="add-card" data-action="new"><span>＋</span><strong>Un nouvel objectif ?</strong><small>Crée ton prochain défi</small></button></div>` : `<div class="empty"><div class="empty-icon">✳</div><h3>Ton premier défi t’attend.</h3><p>Choisis tes exercices, fixe ton rythme et lance-toi.</p><button class="button primary" data-action="new">＋ Créer mon premier défi</button></div>`}`;
+}
+
+function image(exercise, mini = false) {
+  const src = exercise?.images?.[0];
+  return src ? `<img class="${mini ? 'mini-img' : 'exercise-img'}" src="${escape(src)}" alt="" loading="lazy">` : `<span class="image-fallback">↗</span>`;
+}
+
+function newPage() {
+  const query = draft.search.trim().toLocaleLowerCase('fr');
+  const results = exercises.filter(e => !query || [e.name, e.category, e.equipmentDetail, ...e.muscles].join(' ').toLocaleLowerCase('fr').includes(query));
+  const shown = results.slice(0, 60);
+  return `<button class="back" data-action="home">← Retour à mes défis</button><div class="eyebrow"><span></span> UN NOUVEL OBJECTIF</div><h1>Crée ton <em>défi.</em></h1><p class="lead">À toi de définir les règles. On s’occupe du reste.</p>
+    <form id="create-form"><div class="builder"><section class="panel"><div class="panel-title"><span class="step">01</span><div><h2>Ton programme</h2><p>Choisis entre 1 et 4 exercices.</p></div><span class="count">${draft.exercises.length} / 4</span></div>
+    <label class="search-wrap"><span>⌕</span><input id="search" name="search" placeholder="Rechercher un exercice, un muscle..." value="${escape(draft.search)}" autocomplete="off"></label>
+    <div class="selected">${draft.exercises.map(id => { const e = exerciseById(id); return `<button type="button" class="chip" data-action="toggle-exercise" data-id="${escape(id)}">${escape(e.name)} <span>×</span></button>`; }).join('')}</div>
+    <div class="results-note">${results.length} exercices disponibles${results.length > shown.length ? ' · affine ta recherche pour en voir davantage' : ''}</div>
+    <div class="exercise-list">${shown.map(e => `<button type="button" class="exercise-option ${draft.exercises.includes(e.id) ? 'selected-option' : ''}" data-action="toggle-exercise" data-id="${escape(e.id)}" aria-pressed="${draft.exercises.includes(e.id)}">${image(e)}<span class="exercise-text"><strong>${escape(e.name)}</strong><small>${escape(e.category)} · ${escape(e.equipmentDetail)}</small></span><span class="select-icon">${draft.exercises.includes(e.id) ? '✓' : '+'}</span></button>`).join('') || '<p class="no-results">Aucun exercice trouvé. Essaie une autre recherche.</p>'}</div></section>
+    <section class="panel settings"><div class="panel-title"><span class="step">02</span><div><h2>Ton rythme</h2><p>Un défi qui te ressemble.</p></div></div>
+    <label>Nom du défi<input name="name" maxlength="60" required value="${escape(draft.name)}"></label>
+    <label>Durée du défi <span class="hint">1 à 365 jours</span><div class="input-unit"><input name="duration" type="number" min="1" max="365" required value="${escape(draft.duration)}"><span>jours</span></div></label>
+    <div><label>Répétitions de départ <span class="hint">par exercice</span></label><div class="range-inputs"><label>Minimum<input name="min" type="number" min="1" max="1000" required value="${escape(draft.min)}"></label><span>—</span><label>Maximum<input name="max" type="number" min="1" max="1000" required value="${escape(draft.max)}"></label></div><p class="help">Une valeur est tirée dans cette fourchette pour chaque exercice au premier jour.</p></div>
+    <label>Progression quotidienne <span class="hint">facultatif</span><div class="input-unit"><input name="percentage" type="number" min="0" max="20" step="0.1" required value="${escape(draft.percentage)}"><span>% / jour</span></div></label><p class="help">Les répétitions augmentent chaque jour de ce pourcentage, puis sont arrondies. Elles peuvent dépasser le maximum initial. Mets 0 pour rester constant.</p>
+    ${error ? `<div class="notice" role="alert">${escape(error)}</div>` : ''}<button type="submit" class="button primary wide">C’est parti <span>↗</span></button><p class="help center">Le défi commence aujourd’hui. Adapte-le à tes capacités.</p></section></div></form>`;
+}
+
+function detail(c) {
+  const today = localDate(), index = dayIndex(c.start, selectedDate), end = addDays(c.start, c.duration - 1);
+  const done = Object.values(c.statuses).filter(s => s === 'done').length;
+  const status = c.statuses[selectedDate], future = selectedDate > today;
+  const first = `${month}-01`, date = new Date(`${first}T12:00:00`), offset = (date.getDay() + 6) % 7;
+  const days = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+  const monthLabel = new Intl.DateTimeFormat('fr-FR', {month:'long',year:'numeric'}).format(date);
+  let grid = '<span></span>'.repeat(offset);
+  for (let d = 1; d <= days; d++) {
+    const value = `${month}-${String(d).padStart(2,'0')}`;
+    const inChallenge = value >= c.start && value <= end;
+    grid += `<button class="calendar-day ${value === selectedDate ? 'chosen' : ''} ${value === today ? 'today' : ''} ${c.statuses[value] || ''}" ${inChallenge ? `data-action="select-day" data-date="${value}"` : 'disabled'} aria-label="${dateLabel(value)}${c.statuses[value] === 'done' ? ', séance faite' : c.statuses[value] === 'missed' ? ', séance non faite' : ''}">${d}${c.statuses[value] ? '<i></i>' : ''}</button>`;
+  }
+  const sessionExercises = c.items.map(item => {
+    const e = exerciseById(item.id);
+    return `<div class="session-exercise">${image(e)}<div><strong>${escape(e?.name || item.id)}</strong><small>${escape(e?.category || '')} ${e?.equipmentDetail ? '· ' + escape(e.equipmentDetail) : ''}</small></div><div class="rep"><strong>${repetitions(item.initial, c.percentage, index)}</strong><small>répétitions</small></div></div>`;
+  }).join('');
+  return `<button class="back" data-action="home">← Retour à mes défis</button><div class="detail-heading"><div><div class="eyebrow"><span></span> TON DÉFI</div><h1>${escape(c.name)}<em>.</em></h1><p class="lead">Du ${dateLabel(c.start)} au ${dateLabel(end)} · ${c.items.length} exercice${c.items.length > 1 ? 's' : ''}</p></div><button class="text-button danger" data-action="delete">Supprimer le défi</button></div>
+    <div class="detail-summary"><div><span>SÉANCES VALIDÉES</span><strong>${done} <small>/ ${c.duration}</small></strong></div><div class="summary-progress"><div class="progress-label"><span>Ta progression</span><strong>${Math.round(done / c.duration * 100)} %</strong></div><div class="progress"><i style="width:${done / c.duration * 100}%"></i></div></div><div class="summary-message">Continue à ton rythme <span>✳</span></div></div>
+    <div class="detail-grid"><section class="panel calendar"><div class="panel-title"><span class="step">01</span><div><h2>Ton calendrier</h2><p>Chaque jour est une nouvelle chance.</p></div></div><div class="month-nav"><button data-action="previous-month" aria-label="Mois précédent">←</button><strong>${escape(monthLabel)}</strong><button data-action="next-month" aria-label="Mois suivant">→</button></div><div class="calendar-grid weekdays">${['L','M','M','J','V','S','D'].map(d => `<span>${d}</span>`).join('')}</div><div class="calendar-grid">${grid}</div><div class="legend"><span><i class="legend-done"></i> Faite</span><span><i class="legend-missed"></i> Non faite</span><span><i class="legend-today"></i> Aujourd’hui</span></div></section>
+    <section class="panel session"><div class="panel-title"><span class="step">02</span><div><h2>Ta séance</h2><p>${dateLabel(selectedDate)} · Jour ${index + 1} / ${c.duration}</p></div></div><div class="session-list">${sessionExercises}</div><div class="session-status"><span>TON BILAN</span><strong>${future ? 'Cette séance est à venir.' : status === 'done' ? 'Séance validée, bravo !' : status === 'missed' ? 'Séance indiquée comme non faite.' : 'As-tu fait ta séance ?'}</strong></div>${future ? '<p class="help">Tu pourras renseigner cette séance à partir de sa date.</p>' : `<div class="status-actions"><button class="button ${status === 'done' ? 'primary' : 'outline'}" data-action="status" data-status="done">✓ Faite</button><button class="button ${status === 'missed' ? 'selected-missed' : 'outline'}" data-action="status" data-status="missed">× Non faite</button></div>${status ? '<button class="clear-status" data-action="clear-status">Effacer le bilan</button>' : ''}`}</section></div>`;
+}
+
+function render() {
+  const active = challenges.find(c => c.id === activeId);
+  app.innerHTML = shell(page === 'new' ? newPage() : page === 'detail' && active ? detail(active) : home());
+}
+
+function openChallenge(c) {
+  activeId = c.id;
+  const today = localDate(), end = addDays(c.start, c.duration - 1);
+  selectedDate = today < c.start ? c.start : today > end ? end : today;
+  month = selectedDate.slice(0, 7);
+  page = 'detail';
+}
+
+app.addEventListener('input', event => {
+  if (page !== 'new' || !event.target.name) return;
+  draft[event.target.name] = event.target.value;
+  if (event.target.name === 'search') {
+    const pos = event.target.selectionStart;
+    render();
+    const search = document.querySelector('#search');
+    search.focus();
+    search.setSelectionRange(pos, pos);
+  }
+});
+
+app.addEventListener('submit', event => {
+  if (event.target.id !== 'create-form') return;
+  event.preventDefault();
+  if (storageBlocked) { render(); return; }
+  const values = {...draft, duration:Number(draft.duration), min:Number(draft.min), max:Number(draft.max), percentage:Number(draft.percentage)};
+  error = validateChallenge(values);
+  if (error) { render(); return; }
+  const challenge = {id:crypto.randomUUID(), name:values.name.trim(), start:localDate(), duration:values.duration, percentage:values.percentage,
+    items:values.exercises.map(id => ({id, initial: values.min + Math.floor(Math.random() * (values.max - values.min + 1))})), statuses:{}};
+  challenges.unshift(challenge);
+  save();
+  openChallenge(challenge);
+  draft = defaultDraft();
+  render();
+  window.scrollTo(0, 0);
+});
+
+app.addEventListener('click', event => {
+  const button = event.target.closest('[data-action]');
+  if (!button) return;
+  const action = button.dataset.action, c = challenges.find(item => item.id === activeId);
+  if (storageBlocked && ['status', 'clear-status', 'delete'].includes(action)) { render(); return; }
+  if (action === 'home') page = 'home';
+  if (action === 'new') { page = 'new'; draft = defaultDraft(); error = ''; }
+  if (action === 'open') openChallenge(challenges.find(item => item.id === button.dataset.id));
+  if (action === 'toggle-exercise') {
+    const id = button.dataset.id;
+    if (draft.exercises.includes(id)) draft.exercises = draft.exercises.filter(item => item !== id);
+    else if (draft.exercises.length < 4) draft.exercises.push(id);
+    else error = 'Tu peux choisir jusqu’à 4 exercices.';
+    if (draft.exercises.length < 4) error = '';
+  }
+  if (action === 'select-day') selectedDate = button.dataset.date;
+  if (action === 'previous-month' || action === 'next-month') {
+    const date = new Date(`${month}-01T12:00:00`);
+    date.setMonth(date.getMonth() + (action === 'next-month' ? 1 : -1));
+    const next = localDate(date).slice(0, 7);
+    if (next >= c.start.slice(0, 7) && next <= addDays(c.start, c.duration - 1).slice(0, 7)) month = next;
+  }
+  if (action === 'status' && selectedDate <= localDate()) { c.statuses[selectedDate] = button.dataset.status; save(); }
+  if (action === 'clear-status' && selectedDate <= localDate()) { delete c.statuses[selectedDate]; save(); }
+  if (action === 'delete' && confirm('Supprimer ce défi et tout son historique ?')) { challenges = challenges.filter(item => item.id !== c.id); save(); page = 'home'; }
+  render();
+  if (['home','new','open'].includes(action)) window.scrollTo(0, 0);
+});
+
+render();
