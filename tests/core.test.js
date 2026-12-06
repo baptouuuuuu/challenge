@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { addDays, challengeToday, currentStreak, dayIndex, generatePlan, repetitions, validateChallenge, rescheduleChallenge } from '../core.js';
+import { addDays, challengeToday, currentStreak, dayIndex, generatePlan, repetitions, validateChallenge, rescheduleChallenge, prependChallengeDays, setDailyRepetitions } from '../core.js';
 
 test('calendar arithmetic handles month and year boundaries', () => {
   assert.equal(addDays('2026-12-31', 1), '2027-01-01');
@@ -88,4 +88,31 @@ test('rescheduling keeps past and done days and applies reps progression', () =>
   assert.equal(rescheduleChallenge({...c, statuses:{}}, {name:'y', duration:10, min:10, max:10, progression:{type:'reps', value:0}, total:null}, today).challenge.items[0].repetitions[3], 10);
   assert.ok(rescheduleChallenge(c, {name:'y', duration:3, min:10, max:10, progression:{type:'reps', value:0}, total:null}, today).error);
   assert.ok(rescheduleChallenge(c, {name:'y', duration:6, min:10, max:10, progression:{type:'reps', value:0}, total:null}, '2024-03-10').error);
+});
+
+test('individual repetitions can be changed without moving other days or statuses', () => {
+  const c = {start:'2026-12-01', duration:3, total:30, percentage:0,
+    items:[{id:'a', initial:10}], statuses:{'2026-12-01':'done'}};
+  const result = setDailyRepetitions(c, '2026-12-01', [25]).challenge;
+  assert.deepEqual(result.items[0].repetitions, [25, 10, 10]);
+  assert.deepEqual(result.statuses, c.statuses);
+  assert.equal(result.total, null);
+  assert.equal(setDailyRepetitions(c, '2026-12-01', [10]).challenge.total, 30);
+  assert.ok(setDailyRepetitions(c, '2026-11-30', [10]).error);
+  assert.ok(setDailyRepetitions(c, '2026-12-01', [10001]).error);
+});
+
+test('adding earlier days keeps the original dates, plans and statuses', () => {
+  const c = {start:'2026-12-01', duration:3, total:36, range:{min:10, max:12, from:1},
+    items:[{id:'a', repetitions:[10, 12, 14]}], statuses:{'2026-12-01':'done'}};
+  const result = prependChallengeDays(c, '2026-11-29').challenge;
+  assert.equal(result.start, '2026-11-29');
+  assert.equal(result.duration, 5);
+  assert.deepEqual(result.items[0].repetitions, [10, 10, 10, 12, 14]);
+  assert.deepEqual(result.statuses, c.statuses);
+  assert.equal(result.range.from, 3);
+  assert.equal(result.total, null);
+  assert.ok(prependChallengeDays(c, '2026-12-01').error);
+  assert.ok(prependChallengeDays(c, '2025-01-01').error);
+  assert.ok(prependChallengeDays(c, '2026-02-30').error);
 });

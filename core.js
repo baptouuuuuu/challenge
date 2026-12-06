@@ -63,6 +63,40 @@ export function plannedRepetitions(challenge, item, day) {
   return item.repetitions ? item.repetitions[day] : repetitions(item.initial, challenge.percentage, day);
 }
 
+export function validDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T12:00:00`);
+  return !Number.isNaN(date.getTime()) && localDate(date) === value;
+}
+
+export function setDailyRepetitions(challenge, date, values) {
+  const day = dayIndex(challenge.start, date);
+  if (!validDate(date) || day < 0 || day >= challenge.duration ||
+      !Array.isArray(values) || values.length !== challenge.items.length ||
+      values.some(value => !Number.isInteger(value) || value < 1 || value > MAX_REPETITIONS)) {
+    return {error:'Choisis un nombre entier de répétitions entre 1 et 10 000 pour chaque exercice.'};
+  }
+  const changed = challenge.items.some((item, index) => plannedRepetitions(challenge, item, day) !== values[index]);
+  return {challenge:{...challenge, total:changed ? null : challenge.total,
+    items:challenge.items.map((item, index) => {
+      const repetitions = Array.from({length:challenge.duration}, (_, i) => plannedRepetitions(challenge, item, i));
+      repetitions[day] = values[index];
+      return {...item, repetitions};
+    })}};
+}
+
+export function prependChallengeDays(challenge, start) {
+  if (!validDate(start) || start >= challenge.start) return {error:'Choisis une date antérieure au début du défi.'};
+  const extra = dayIndex(start, challenge.start);
+  if (challenge.duration + extra > 365) return {error:'Le défi ne peut pas dépasser 365 jours, jours ajoutés compris.'};
+  return {challenge:{...challenge, start, duration:challenge.duration + extra, total:null,
+    range:challenge.range ? {...challenge.range, from:challenge.range.from + extra} : challenge.range,
+    items:challenge.items.map(item => ({...item, repetitions:[
+      ...Array(extra).fill(plannedRepetitions(challenge, item, 0)),
+      ...Array.from({length:challenge.duration}, (_, day) => plannedRepetitions(challenge, item, day))
+    ]}))}};
+}
+
 function planBounds({duration, min, max, progression, exercises}) {
   let minimum = 0, maximum = 0;
   for (let day = 0; day < duration; day++) {

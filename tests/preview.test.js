@@ -24,3 +24,11 @@ test('editing preview preserves past and completed days and matches the saved pl
   assert.deepEqual(saved, preview);
   assert.ok(previewPlan({...values, total:1}, '2026-12-03', 12345, challenge).error);
 });
+
+test('new challenges may start in the past but reject invalid or future dates', () => {
+  const values = {name:'Défi', start:'2026-11-29', duration:5, min:5, max:10,
+    progression:{type:'percent', value:0}, exercises:['a'], total:null};
+  assert.equal(previewPlan(values, '2026-12-01', 1).challenge.start, values.start);
+  assert.ok(previewPlan({...values, start:'2026-12-02'}, '2026-12-01', 1).error);
+  assert.ok(previewPlan({...values, start:'2026-02-30'}, '2026-12-01', 1).error);
+});
