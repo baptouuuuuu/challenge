@@ -1,13 +1,16 @@
 import { exercises, exerciseById } from './exercises.js';
-import { addDays, dayIndex, generatePlan, localDate, repetitions, validateChallenge } from './core.js';
+import { EQUIPMENT_FILTERS } from './equipment-audit.js';
+import { BODY_PART_FILTERS, EXERCISE_TYPES, isPopular, matchesExercise, sortExercises } from './exercise-filters.js';
+import { addDays, challengeToday, currentStreak, dayIndex, generatePlan, localDate, repetitions, validateChallenge } from './core.js';
 
 const KEY = 'challenge-v1';
+const FAVORITES_KEY = 'challenge-favorites-v1';
 const app = document.querySelector('#app');
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const dateLabel = value => new Intl.DateTimeFormat('fr-FR', {day:'numeric', month:'long', year:'numeric'}).format(new Date(`${value}T12:00:00`));
 const shortDate = value => new Intl.DateTimeFormat('fr-FR', {day:'numeric', month:'short'}).format(new Date(`${value}T12:00:00`));
-const defaultDraft = () => ({name:'Mon défi', duration:'30', min:'10', max:'20', percentage:'0', total:'', exercises:[], search:''});
-let challenges = [], storageError = '', storageBlocked = false, page = 'home', activeId = null, selectedDate = null, month = null, draft = defaultDraft(), error = '';
+const defaultDraft = () => ({name:'Mon défi', duration:'30', min:'10', max:'20', percentage:'0', total:'', exercises:[], search:'', bodyParts:[], types:[], equipmentGroups:[], onlyFavorites:false, sort:'popular', limit:60});
+let challenges = [], favorites = [], storageError = '', storageBlocked = false, favoritesBlocked = false, page = 'home', activeId = null, selectedDate = null, month = null, draft = defaultDraft(), error = '';
 
 try {
   const saved = localStorage.getItem(KEY);
@@ -18,6 +21,17 @@ try {
 } catch {
   storageBlocked = true;
   storageError = 'Impossible de lire les données enregistrées. Aucune modification ne sera enregistrée pour éviter de les écraser. Vérifie le stockage de ton navigateur.';
+}
+
+try {
+  const saved = localStorage.getItem(FAVORITES_KEY);
+  if (saved) {
+    favorites = JSON.parse(saved);
+    if (!Array.isArray(favorites) || !favorites.every(id => typeof id === 'string')) throw new Error('Favoris invalides');
+  }
+} catch {
+  favoritesBlocked = true;
+  storageError = 'Impossible de lire les favoris enregistrés. Ils ne seront pas modifiés pour éviter de les écraser.';
 }
 
 function save() {
@@ -43,12 +57,15 @@ function shell(content) {
 }
 
 function home() {
+  const today = localDate();
   const completed = challenges.reduce((sum, item) => sum + Object.values(item.statuses).filter(s => s === 'done').length, 0);
   const cards = challenges.map(c => {
     const done = Object.values(c.statuses).filter(s => s === 'done').length;
-    const current = Math.min(c.duration, Math.max(0, dayIndex(c.start, localDate()) + 1));
-    return `<button class="challenge-card" data-action="open" data-id="${escape(c.id)}"><div class="card-top"><span class="badge">${current >= c.duration && localDate() > addDays(c.start, c.duration - 1) ? 'TERMINÉ' : 'EN COURS'}</span><span class="arrow">↗</span></div>
+    const state = challengeToday(c, today), streak = currentStreak(c, today);
+    const labels = {todo:'À FAIRE AUJOURD’HUI', done:'FAIT AUJOURD’HUI', missed:'NON FAIT AUJOURD’HUI', ended:'TERMINÉ', upcoming:'À VENIR'};
+    return `<button class="challenge-card" data-action="open" data-id="${escape(c.id)}"><div class="card-top"><span class="badge status-${state}">${labels[state]}</span><span class="arrow">↗</span></div>
       <h3>${escape(c.name)}</h3><p>${c.items.length} exercice${c.items.length > 1 ? 's' : ''} · ${c.duration} jours</p>
+      <div class="streak" aria-label="Série actuelle : ${streak} jour${streak > 1 ? 's' : ''} consécutif${streak > 1 ? 's' : ''}">🔥 <strong>${streak}</strong> jour${streak > 1 ? 's' : ''} de suite</div>
       <div class="mini-images">${c.items.map(item => image(exerciseById(item.id), true)).join('')}</div>
       <div class="progress-label"><span>Progression</span><strong>${done} / ${c.duration} séances</strong></div><div class="progress"><i style="width:${done / c.duration * 100}%"></i></div>
       <div class="card-foot">Commencé le ${shortDate(c.start)} <span>Voir le défi →</span></div></button>`;
@@ -65,15 +82,21 @@ function image(exercise, mini = false) {
 }
 
 function newPage() {
-  const query = draft.search.trim().toLocaleLowerCase('fr');
-  const results = exercises.filter(e => !query || [e.name, e.category, e.equipmentDetail, ...e.muscles].join(' ').toLocaleLowerCase('fr').includes(query));
-  const shown = results.slice(0, 60);
+  const results = sortExercises(exercises.filter(e => matchesExercise(e, draft) && (!draft.onlyFavorites || favorites.includes(e.id))), draft.sort);
+  const shown = results.slice(0, draft.limit);
+  const filterGroup = (legend, name, options, help) => `<fieldset class="exercise-filters"><legend>${legend}</legend><div class="filter-options">${options.map(([value, label]) => `<label><input type="checkbox" data-filter="${name}" value="${escape(value)}" ${draft[name].includes(value) ? 'checked' : ''}> ${escape(label)}</label>`).join('')}</div><small>${help}</small></fieldset>`;
   return `<button class="back" data-action="home">← Retour à mes défis</button><div class="eyebrow"><span></span> UN NOUVEL OBJECTIF</div><h1>Crée ton <em>défi.</em></h1><p class="lead">À toi de définir les règles. On s’occupe du reste.</p>
     <form id="create-form"><div class="builder"><section class="panel"><div class="panel-title"><span class="step">01</span><div><h2>Ton programme</h2><p>Choisis entre 1 et 4 exercices.</p></div><span class="count">${draft.exercises.length} / 4</span></div>
-    <label class="search-wrap"><span>⌕</span><input id="search" name="search" placeholder="Rechercher un exercice, un muscle..." value="${escape(draft.search)}" autocomplete="off"></label>
+    <label class="search-wrap"><span>⌕</span><input id="search" name="search" placeholder="Rechercher en français ou en anglais..." aria-label="Rechercher un exercice ou un muscle" value="${escape(draft.search)}" autocomplete="off"></label>
+    <details class="filter-panel"><summary>Filtres des exercices</summary>
+    ${filterGroup('Parties du corps', 'bodyParts', BODY_PART_FILTERS.map(({id,label}) => [id,label]), 'Sans sélection : toutes les parties du corps.')}
+    ${filterGroup('Type d’exercice', 'types', EXERCISE_TYPES, 'Sans sélection : tous les types d’exercice.')}
+    ${filterGroup('Matériel disponible', 'equipmentGroups', EQUIPMENT_FILTERS, 'Sans sélection : exercices sans matériel. Le tapis est facultatif. Machines regroupe les autres équipements.')}
+    <label class="favorite-filter"><input type="checkbox" data-filter="onlyFavorites" ${draft.onlyFavorites ? 'checked' : ''}> Mes favoris uniquement</label>
+    <label class="sort-filter">Trier par <select data-filter="sort"><option value="popular" ${draft.sort === 'popular' ? 'selected' : ''}>Exercices populaires</option><option value="name" ${draft.sort === 'name' ? 'selected' : ''}>Nom</option></select></label></details>
     <div class="selected">${draft.exercises.map(id => { const e = exerciseById(id); return `<button type="button" class="chip" data-action="toggle-exercise" data-id="${escape(id)}">${escape(e.name)} <span>×</span></button>`; }).join('')}</div>
-    <div class="results-note">${results.length} exercices disponibles${results.length > shown.length ? ' · affine ta recherche pour en voir davantage' : ''}</div>
-    <div class="exercise-list">${shown.map(e => `<button type="button" class="exercise-option ${draft.exercises.includes(e.id) ? 'selected-option' : ''}" data-action="toggle-exercise" data-id="${escape(e.id)}" aria-pressed="${draft.exercises.includes(e.id)}">${image(e)}<span class="exercise-text"><strong>${escape(e.name)}</strong><small>${escape(e.category)} · ${escape(e.equipmentDetail)}</small></span><span class="select-icon">${draft.exercises.includes(e.id) ? '✓' : '+'}</span></button>`).join('') || '<p class="no-results">Aucun exercice trouvé. Essaie une autre recherche.</p>'}</div></section>
+    <div class="results-note">${results.length} exercice${results.length > 1 ? 's' : ''} disponible${results.length > 1 ? 's' : ''}${draft.sort === 'popular' ? ' · Les incontournables sont affichés en premier' : ''}</div>
+    <div class="exercise-list">${shown.map(e => `<div class="exercise-row"><button type="button" class="exercise-option ${draft.exercises.includes(e.id) ? 'selected-option' : ''}" data-action="toggle-exercise" data-id="${escape(e.id)}" aria-pressed="${draft.exercises.includes(e.id)}">${image(e)}<span class="exercise-text"><strong>${escape(e.name)}</strong><small>${escape(e.category)} · ${escape(e.equipmentDetail)}${isPopular(e) ? ' · Incontournable' : ''}</small></span><span class="select-icon">${draft.exercises.includes(e.id) ? '✓' : '+'}</span></button><button type="button" class="favorite-button ${favorites.includes(e.id) ? 'is-favorite' : ''}" data-action="favorite" data-id="${escape(e.id)}" aria-label="${favorites.includes(e.id) ? 'Retirer des favoris' : 'Ajouter aux favoris'} : ${escape(e.name)}" aria-pressed="${favorites.includes(e.id)}">${favorites.includes(e.id) ? '♥' : '♡'}</button></div>`).join('') || '<p class="no-results">Aucun exercice ne correspond à ces filtres.</p>'}</div>${results.length > shown.length ? `<button type="button" class="more-exercises" data-action="more">Afficher plus (${shown.length} / ${results.length})</button>` : ''}</section>
     <section class="panel settings"><div class="panel-title"><span class="step">02</span><div><h2>Ton rythme</h2><p>Un défi qui te ressemble.</p></div></div>
     <label>Nom du défi<input name="name" maxlength="60" required value="${escape(draft.name)}"></label>
     <label>Durée du défi <span class="hint">1 à 365 jours</span><div class="input-unit"><input name="duration" type="number" min="1" max="365" required value="${escape(draft.duration)}"><span>jours</span></div></label>
@@ -108,14 +131,18 @@ function detail(c) {
     return `<div class="session-exercise">${image(e)}<div><strong>${escape(e?.name || item.id)}</strong><small>${escape(e?.category || '')} ${e?.equipmentDetail ? '· ' + escape(e.equipmentDetail) : ''}</small></div><div class="rep"><strong>${exerciseRepetitions(item, c.percentage, index)}</strong><small>répétitions</small></div></div>`;
   }).join('');
   return `<button class="back" data-action="home">← Retour à mes défis</button><div class="detail-heading"><div><div class="eyebrow"><span></span> TON DÉFI</div><h1>${escape(c.name)}<em>.</em></h1><p class="lead">Du ${dateLabel(c.start)} au ${dateLabel(end)} · ${c.items.length} exercice${c.items.length > 1 ? 's' : ''}</p></div><button class="text-button danger" data-action="delete">Supprimer le défi</button></div>
-    <div class="detail-summary"><div><span>SÉANCES VALIDÉES</span><strong>${done} <small>/ ${c.duration}</small></strong></div><div class="summary-progress"><div class="progress-label"><span>Ta progression</span><strong>${Math.round(done / c.duration * 100)} %</strong></div><div class="progress"><i style="width:${done / c.duration * 100}%"></i></div></div><div class="summary-message">Continue à ton rythme <span>✳</span></div></div>
+    <div class="detail-summary"><div><span>SÉANCES VALIDÉES</span><strong>${done} <small>/ ${c.duration}</small></strong></div><div class="summary-progress"><div class="progress-label"><span>Ta progression</span><strong>${Math.round(done / c.duration * 100)} %</strong></div><div class="progress"><i style="width:${done / c.duration * 100}%"></i></div></div><div class="detail-streak">🔥 <strong>${currentStreak(c, today)}</strong> jour${currentStreak(c, today) > 1 ? 's' : ''} de suite</div></div>
     <div class="detail-grid"><section class="panel calendar"><div class="panel-title"><span class="step">01</span><div><h2>Ton calendrier</h2><p>${challengeTotal} répétitions prévues au total · nombre par jour sous la date</p></div></div><div class="month-nav"><button data-action="previous-month" aria-label="Mois précédent">←</button><strong>${escape(monthLabel)}</strong><button data-action="next-month" aria-label="Mois suivant">→</button></div><div class="calendar-grid weekdays">${['L','M','M','J','V','S','D'].map(d => `<span>${d}</span>`).join('')}</div><div class="calendar-grid">${grid}</div><div class="legend"><span><i class="legend-done"></i> Faite</span><span><i class="legend-missed"></i> Non faite</span><span><i class="legend-today"></i> Aujourd’hui</span></div></section>
     <section class="panel session"><div class="panel-title"><span class="step">02</span><div><h2>Ta séance</h2><p>${dateLabel(selectedDate)} · Jour ${index + 1} / ${c.duration}</p></div></div><div class="session-list">${sessionExercises}</div><div class="session-status"><span>TON BILAN</span><strong>${future ? 'Cette séance est à venir.' : status === 'done' ? 'Séance validée, bravo !' : status === 'missed' ? 'Séance indiquée comme non faite.' : 'As-tu fait ta séance ?'}</strong></div>${future ? '<p class="help">Tu pourras renseigner cette séance à partir de sa date.</p>' : `<div class="status-actions"><button class="button ${status === 'done' ? 'primary' : 'outline'}" data-action="status" data-status="done">✓ Faite</button><button class="button ${status === 'missed' ? 'selected-missed' : 'outline'}" data-action="status" data-status="missed">× Non faite</button></div>${status ? '<button class="clear-status" data-action="clear-status">Effacer le bilan</button>' : ''}`}</section></div>`;
 }
 
 function render() {
   const active = challenges.find(c => c.id === activeId);
+  const filtersOpen = document.querySelector('.filter-panel')?.open;
+  const listScroll = document.querySelector('.exercise-list')?.scrollTop || 0;
   app.innerHTML = shell(page === 'new' ? newPage() : page === 'detail' && active ? detail(active) : home());
+  if (filtersOpen && page === 'new') document.querySelector('.filter-panel').open = true;
+  if (page === 'new') document.querySelector('.exercise-list').scrollTop = listScroll;
 }
 
 function openChallenge(c) {
@@ -130,12 +157,25 @@ app.addEventListener('input', event => {
   if (page !== 'new' || !event.target.name) return;
   draft[event.target.name] = event.target.value;
   if (event.target.name === 'search') {
+    draft.limit = 60;
     const pos = event.target.selectionStart;
     render();
     const search = document.querySelector('#search');
     search.focus();
     search.setSelectionRange(pos, pos);
   }
+});
+
+app.addEventListener('change', event => {
+  const filter = event.target.dataset.filter;
+  if (page !== 'new' || !filter) return;
+  if (filter === 'sort') draft.sort = event.target.value;
+  else if (filter === 'onlyFavorites') draft.onlyFavorites = event.target.checked;
+  else draft[filter] = event.target.checked ? [...draft[filter], event.target.value] : draft[filter].filter(value => value !== event.target.value);
+  draft.limit = 60;
+  render();
+  const selector = `[data-filter="${filter}"]${event.target.type === 'checkbox' && filter !== 'onlyFavorites' ? `[value="${CSS.escape(event.target.value)}"]` : ''}`;
+  document.querySelector(selector)?.focus();
 });
 
 app.addEventListener('submit', event => {
@@ -164,6 +204,18 @@ app.addEventListener('click', event => {
   if (action === 'home') page = 'home';
   if (action === 'new') { page = 'new'; draft = defaultDraft(); error = ''; }
   if (action === 'open') openChallenge(challenges.find(item => item.id === button.dataset.id));
+  if (action === 'more') draft.limit += 60;
+  if (action === 'favorite') {
+    if (!favoritesBlocked) {
+      const next = favorites.includes(button.dataset.id) ? favorites.filter(id => id !== button.dataset.id) : [...favorites, button.dataset.id];
+      try {
+        localStorage.setItem(FAVORITES_KEY, JSON.stringify(next));
+        favorites = next;
+      } catch {
+        storageError = 'Impossible d’enregistrer les favoris. Vérifie le stockage de ton navigateur.';
+      }
+    }
+  }
   if (action === 'toggle-exercise') {
     const id = button.dataset.id;
     if (draft.exercises.includes(id)) draft.exercises = draft.exercises.filter(item => item !== id);
@@ -184,5 +236,18 @@ app.addEventListener('click', event => {
   render();
   if (['home','new','open'].includes(action)) window.scrollTo(0, 0);
 });
+
+let renderedDate = localDate();
+function refreshDate() {
+  const today = localDate();
+  if (today !== renderedDate) {
+    renderedDate = today;
+    render();
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) refreshDate();
+});
+setInterval(refreshDate, 60000);
 
 render();

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { addDays, dayIndex, generatePlan, repetitions, validateChallenge } from '../core.js';
+import { addDays, challengeToday, currentStreak, dayIndex, generatePlan, repetitions, validateChallenge } from '../core.js';
 
 test('calendar arithmetic handles month and year boundaries', () => {
   assert.equal(addDays('2026-12-31', 1), '2027-01-01');
@@ -53,4 +53,25 @@ test('handles a fixed range and a one-day total', () => {
   assert.equal(validateChallenge(settings), '');
   assert.deepEqual(generatePlan(settings), [[10], [10]]);
   assert.ok(validateChallenge({...settings, total:19}));
+});
+
+test('daily status and streak respect missing days, corrections and challenge boundaries', () => {
+  const c = {start:'2026-12-30', duration:4, statuses:{'2026-12-30':'done', '2026-12-31':'done'}};
+  assert.equal(challengeToday(c, '2026-12-29'), 'upcoming');
+  assert.equal(currentStreak(c, '2026-12-29'), 0);
+  assert.equal(challengeToday(c, '2026-12-31'), 'done');
+  assert.equal(currentStreak(c, '2026-12-31'), 2);
+  assert.equal(challengeToday(c, '2027-01-01'), 'todo');
+  assert.equal(currentStreak(c, '2027-01-01'), 2);
+  assert.equal(currentStreak(c, '2027-01-02'), 0);
+  c.statuses['2027-01-01'] = 'done';
+  assert.equal(currentStreak(c, '2027-01-02'), 3);
+  c.statuses['2027-01-02'] = 'missed';
+  assert.equal(challengeToday(c, '2027-01-02'), 'missed');
+  assert.equal(currentStreak(c, '2027-01-02'), 0);
+  c.statuses['2027-01-02'] = 'done';
+  assert.equal(currentStreak(c, '2027-01-10'), 4);
+  assert.equal(challengeToday(c, '2027-01-10'), 'ended');
+  delete c.statuses['2026-12-31'];
+  assert.equal(currentStreak(c, '2027-01-10'), 2);
 });

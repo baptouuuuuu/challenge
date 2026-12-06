@@ -17,6 +17,26 @@ export function dayIndex(start, date) {
   return Math.round((toUTC(date) - toUTC(start)) / 86400000);
 }
 
+export function challengeToday(challenge, today = localDate()) {
+  const end = addDays(challenge.start, challenge.duration - 1);
+  if (today < challenge.start) return 'upcoming';
+  if (today > end) return 'ended';
+  return challenge.statuses[today] === 'done' ? 'done' : challenge.statuses[today] === 'missed' ? 'missed' : 'todo';
+}
+
+export function currentStreak(challenge, today = localDate()) {
+  const end = addDays(challenge.start, challenge.duration - 1);
+  if (today < challenge.start) return 0;
+  let date = today > end ? end : today;
+  if (date === today && !challenge.statuses[date]) date = addDays(date, -1);
+  let streak = 0;
+  while (date >= challenge.start && challenge.statuses[date] === 'done') {
+    streak++;
+    date = addDays(date, -1);
+  }
+  return streak;
+}
+
 export function repetitions(initial, percentage, day) {
   return Math.round(initial * (1 + percentage / 100) ** day);
 }
